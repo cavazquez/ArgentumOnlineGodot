@@ -12,22 +12,56 @@ static func _log_outgoing_packet(packet_name: String, params: String = "") -> vo
 		log_message += " | tick=%d" % Time.get_ticks_msec()
 		print(log_message)
 
-static func Flush() -> PackedByteArray:
-	var data = _writer.data_array
-	_writer.clear() 
+# El servidor admite 8 solicitudes iniciales y repone 1 cada 250 ms.
+# Dejamos margen para paquetes que lleguen juntos. Sólo se difiere el canal 248.
+const WORLD_BURST := 6
+const WORLD_INTERVAL_MS := 260
+const WORLD_LIMIT := 12
+static var _world_waiting: Array[PackedByteArray] = []
+static var _world_buffered := 0
+static var _world_credit_ms := WORLD_BURST * WORLD_INTERVAL_MS
+static var _world_last_ms := 0
+
+static func Flush(now_ms: int = Time.get_ticks_msec()) -> PackedByteArray:
+	var data := _writer.data_array
+	_writer.clear()
+	var has_world := _world_buffered > 0
+	_world_buffered = 0
+	var frames: Array[PackedByteArray] = []
 	if not data.is_empty():
 		var validator := AOPacketFramer.new("client")
-		validator.feed(data)
+		frames = validator.feed(data)
 		if not validator.error.is_empty() or validator.pending_size() != 0:
 			ClientInterface.serialization_failed.emit("No se envió un mensaje fuera del contrato.")
 			return PackedByteArray()
-	return data
-	
+	if not has_world and _world_waiting.is_empty():
+		return data
+	_world_credit_ms = mini(WORLD_BURST * WORLD_INTERVAL_MS, _world_credit_ms + maxi(0, now_ms - _world_last_ms))
+	_world_last_ms = now_ms
+	var outgoing := PackedByteArray()
+	while not _world_waiting.is_empty() and _world_credit_ms >= WORLD_INTERVAL_MS:
+		outgoing.append_array(_world_waiting.pop_front())
+		_world_credit_ms -= WORLD_INTERVAL_MS
+	for frame in frames:
+		if frame[0] == 248:
+			if _world_credit_ms < WORLD_INTERVAL_MS:
+				_world_waiting.append(frame)
+				continue
+			_world_credit_ms -= WORLD_INTERVAL_MS
+		outgoing.append_array(frame)
+	return outgoing
+
 static func IsEmpty() -> bool:
-	return _writer.get_size() == 0
+	if _writer.get_size() > 0: return false
+	return _world_waiting.is_empty() or Time.get_ticks_msec() - _world_last_ms + _world_credit_ms < WORLD_INTERVAL_MS
 
 static func Clear() -> void:
 	_writer.clear()
+	# Ni las operaciones ni su cupo se comparten entre conexiones.
+	_world_waiting.clear()
+	_world_buffered = 0
+	_world_credit_ms = WORLD_BURST * WORLD_INTERVAL_MS
+	_world_last_ms = 0
 
 static func WriteLoginExistingCharacter(username:String, password:String) -> void:
 	if not _valid_fields(0, {"username": username, "password": password}):
@@ -937,6 +971,10 @@ static func WriteWorldAction(action: String, params: Dictionary, revision: Strin
 	var request := JSON.stringify({"id": identity, "epoch": ClientInterface.world_state.epoch, "revision": revision, "action": action, "params": params})
 	if request.length() > 1020 or not Utils.CanEncodeLatin1(request):
 		return false
+	if _world_waiting.size() + _world_buffered >= WORLD_LIMIT:
+		ClientInterface.serialization_failed.emit("Hay demasiadas consultas pendientes. Esperá un momento y volvé a intentar.")
+		return false
+	_world_buffered += 1
 	_writer.put_u8(248)
 	_writer.put_u8(1)
 	Utils.PutUnicodeString(_writer, request)

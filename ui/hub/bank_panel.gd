@@ -46,7 +46,9 @@ func _ready() -> void:
 	add_child(_retry)
 	_bankInventoryContainer.reorder_handler = RequestMove
 	ClientInterface.world_state.changed.connect(_OnWorldState)
-	GameProtocol.WriteWorldAction("bank.read", {})
+	# Al suscribirnos, el servidor ya envía una copia actual de la bóveda.
+	if ClientInterface.world_state.epoch.is_empty():
+		GameProtocol.WriteWorldAction("bank.read", {})
 	GameProtocol.WriteWorldAction("subscribe", {"topic": "bank", "enabled": true})
 	_bankInventoryContainer.slotPressed.connect(func(index:int):
 		_playerInventoryContainer.ClearSelection()
