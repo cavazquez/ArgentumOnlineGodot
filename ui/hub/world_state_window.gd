@@ -51,8 +51,8 @@ func _ready() -> void:
 	Utils.ApplyDialogTheme(_confirmation)
 	_confirmation.confirmed.connect(_confirm)
 	ClientInterface.world_state.changed.connect(_receive)
-	visibility_changed.connect(_visibility)
 	hide()
+	visibility_changed.connect(_visibility)
 
 func _build() -> void:
 	pass
@@ -82,8 +82,13 @@ func _visibility() -> void:
 	if visible:
 		if ClientInterface.world_state.states.has(topic):
 			_receive(topic, ClientInterface.world_state.states[topic], ClientInterface.world_state.revisions.get(topic, ""))
-		GameProtocol.WriteWorldAction("subscribe", {"topic": topic, "enabled": true})
-		request_state()
+		# La suscripción confirma el estado actual con su propio identificador.
+		# Las ventanas con filtros requieren además la consulta parametrizada.
+		if topic in ExpansionWindow.TITLES or ClientInterface.world_state.epoch.is_empty():
+			GameProtocol.WriteWorldAction("subscribe", {"topic": topic, "enabled": true})
+			request_state()
+		else:
+			_request("subscribe", {"topic": topic, "enabled": true})
 	elif not topic in ["tax", "weather", "lottery"]:
 		GameProtocol.WriteWorldAction("subscribe", {"topic": topic, "enabled": false})
 
@@ -92,11 +97,14 @@ func request_state() -> void:
 	request_topic_state(params)
 
 func request_topic_state(params: Dictionary) -> void:
+	_request(topic + ".read", params)
+
+func _request(action: String, params: Dictionary) -> void:
 	# La caché sirve para dibujar; las acciones esperan la siguiente respuesta.
 	_reading = true
 	_read_deadline = 0
 	_read_id = GameProtocol.NewSkillActionId()
-	if GameProtocol.WriteWorldAction(topic + ".read", params, "", _read_id):
+	if GameProtocol.WriteWorldAction(action, params, "", _read_id):
 		_read_deadline = Time.get_ticks_msec() + 5000
 		status.text = "Actualizando información…"
 	else:

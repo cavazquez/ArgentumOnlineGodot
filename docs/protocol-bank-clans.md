@@ -20,6 +20,16 @@ Los IDs antiguos retirados se rechazan; la apertura del mercader es exactamente
 un byte. GRUPO no depende de una señal antigua de login. Los plazos y capacidades
 de las dos copias de `contract.json` coinciden con las constantes implementadas.
 
+Al abrir la bóveda o la ficha del clan, la confirmación de la suscripción ya
+incluye el estado actual. Las ventanas con filtros piden además su consulta
+específica. Crear una ventana oculta no genera una baja de suscripción.
+
+El servidor acepta una ráfaga de ocho operaciones de interfaz y repone cuatro
+por segundo. El cliente envía hasta seis al principio y recupera un envío cada
+260 ms. Mantiene en orden hasta doce solicitudes del paquete 248, conserva sus
+identificadores y avisa si se alcanza el límite. El movimiento, el ataque y el
+ping siguen saliendo en el mismo cuadro. La cola se vacía al desconectarse.
+
 Los writers verifican rangos antes de codificar y Flush comprueba el lote completo.
 El framer y los receptores validan las entradas sin confundir fragmentación con
 un paquete inválido. La selección de objetivos de magia comparte el temporizador

@@ -19,6 +19,48 @@ func _key(code: int) -> InputEventKey:
 	event.pressed = true
 	return event
 
+func _world_pacing() -> void:
+	GameProtocol.Clear()
+	var ids: Array[String] = []
+	for i in GameProtocol.WORLD_LIMIT:
+		var identity := GameProtocol.NewSkillActionId()
+		ids.append(identity)
+		var accepted := GameProtocol.WriteWorldAction("clan.read", {"page": i}, "", identity)
+		check(accepted, "Se descartó una consulta dentro del límite")
+	check(not GameProtocol.WriteWorldAction("tax.read", {}), "La cola de estado no tiene límite")
+	var framer := AOPacketFramer.new("client")
+	var sent := framer.feed(GameProtocol.Flush(1000))
+	check(sent.size() == GameProtocol.WORLD_BURST, "No respeta el margen de la ráfaga inicial")
+	GameProtocol.WriteWalk(1)
+	GameProtocol.WriteAttack()
+	GameProtocol.WritePing()
+	check(GameProtocol.Flush(1001) == PackedByteArray([6, 1, 8, Enums.ClientPacketID.Ping]), "El estado demora movimiento, combate o ping")
+	check(GameProtocol.Flush(1259).is_empty(), "La recarga adelanta una petición")
+	for i in range(1, GameProtocol.WORLD_LIMIT - GameProtocol.WORLD_BURST + 1):
+		var ready := framer.feed(GameProtocol.Flush(1000 + i * 260))
+		check(ready.size() == 1, "La cadencia debe liberar una consulta por intervalo")
+		sent.append_array(ready)
+	check(GameProtocol.IsEmpty() and sent.size() == ids.size(), "Se perdieron consultas o quedó un envío pendiente")
+	for i in sent.size():
+		var request: Dictionary = JSON.parse_string(sent[i].slice(4).get_string_from_ascii())
+		check(request.id == ids[i] and int(request.params.page) == i, "Se cambió el orden o el identificador de una operación")
+	GameProtocol.WriteWorldAction("party.leave", {}, "old")
+	check(GameProtocol.Flush(2561).is_empty(), "Se perdió la cuenta del cupo consumido")
+	GameProtocol.Clear()
+	check(GameProtocol.Flush(9000).is_empty(), "Una operación sobrevivió al cambio de conexión")
+	var clan := SocialWindow.new("clan")
+	add_child(clan)
+	check(GameProtocol.IsEmpty(), "Crear una ventana oculta cancela una suscripción inexistente")
+	clan.Open()
+	var opening := framer.feed(GameProtocol.Flush())
+	check(opening.size() == 1 and clan.pending(), "Abrir el clan debe pedir una sola confirmación")
+	if opening.size() == 1:
+		var request: Dictionary = JSON.parse_string(opening[0].slice(4).get_string_from_ascii())
+		check(request.action == "subscribe" and request.params.topic == "clan" and request.params.enabled and request.id == clan._read_id, "El clan no espera la confirmación de su suscripción")
+	clan.hide()
+	clan.free()
+	GameProtocol.Clear()
+
 func _run() -> void:
 	await get_tree().process_frame
 	var equipment_scene := preload("res://screens/game_screen.tscn").instantiate()
@@ -83,6 +125,7 @@ func _run() -> void:
 	check(ClientInterface.capabilities.accept(PackedByteArray([250, 1, 191, 3, 0, 0])), "No negocia las extensiones nuevas")
 	ClientInterface.world_state.clear()
 	ClientInterface.world_state.accept(_frame(1, 1, 100))
+	_world_pacing()
 	var social := SocialWindow.new("party")
 	add_child(social)
 	var party := {"user": 1, "party_id": 7, "leader": 1, "permissions": ["leave", "invite", "kick", "leader"], "members": [{"id": 1, "name": "Alice", "level": 20, "online": true, "hp": 100, "max_hp": 100, "map": 1}, {"id": 2, "name": "Bob", "level": 10, "online": true, "hp": 50, "max_hp": 100, "map": 1}], "invitations": []}
