@@ -59,8 +59,15 @@ privado. Se comprueba el kernel real y se rechaza WSL1: sus pausas al crear el
 proceso de una copia RDB pueden superar el timeout del juego. La aceptación
 conserva AOF con `appendfsync always`, valida un RDB mayor a 32 MiB y su reinicio,
 y fuerza otra copia con más de 400.000 claves y los dos clientes conectados.
-El recibo registra la latencia del fork y de las respuestas; superar cinco
-segundos o perder una sesión mantiene fallida la aceptación.
+El recibo `native-redis-live-snapshot.json` registra la demora del fork y de
+cada canal observado. La traza `windows-snapshot-observation.json` permite
+comparar los comandos de Redis (incluidos INFO y CONFIG), los eventos de
+latencia, el PING asíncrono y la respuesta TLS del juego antes, durante y
+después de la copia. Los tiempos usan el reloj monótono de Windows. Los
+argumentos de los comandos y los datos de las cuentas quedan fuera de la traza.
+La aceptación falla si una operación o el fork tarda cinco segundos o más,
+si falta una sonda, si se pierde una sesión o si la copia alcanza los 30
+segundos, incluso cuando el último INFO ya indica que terminó.
 La creación inicial de las 427.000 identidades del catálogo y la validación del
 bundle tienen un presupuesto propio de 360 segundos en todos los portables
 nativos. Este plazo termina antes de lanzar los clientes: no modifica
