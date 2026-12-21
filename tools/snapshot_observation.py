@@ -13,6 +13,33 @@ LIMIT = 5
 PROBES = ("tls_game_ping", "async_redis_ping")
 
 
+def validate_runtime_trace(profile, copy):
+    """Confirma que el perfil cubre la copia sin perder los eventos por saturación."""
+    start, end = copy["copy_started_at"], copy["copy_finished_at"]
+    if (
+        profile["dropped_events"] != 0
+        or not profile["started_monotonic"] <= start <= end <= profile["completed_monotonic"]
+    ):
+        raise RuntimeError("El diagnóstico del servidor perdió el intervalo de BGSAVE")
+    events = [
+        row for row in profile["events"]
+        if row["started_monotonic"] <= end
+        and row["started_monotonic"] + row["elapsed_ms"] / 1000 >= start
+    ]
+    errors = {}
+    maximum = {}
+    for row in events:
+        stage = row["stage"]
+        maximum[stage] = max(maximum.get(stage, 0), row["elapsed_ms"])
+        error = row.get("error")
+        if error:
+            key = stage + ":" + error
+            errors[key] = errors.get(key, 0) + 1
+    return {"passed": True, "copy_started_at": start, "copy_finished_at": end,
+            "event_limit": profile["event_limit"], "dropped_events": 0,
+            "events_in_copy": events, "maximum_ms": maximum, "errors": errors}
+
+
 class TimedRedis:
     def __init__(self, client, rows):
         self.client, self.rows = client, rows

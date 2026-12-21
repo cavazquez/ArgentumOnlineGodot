@@ -93,6 +93,23 @@ class NativeRedisStorageTests(unittest.TestCase):
         self.addCleanup(observers.stop)
         return fixture, client
 
+    def test_runtime_trace_covers_the_copy_including_late_responses(self):
+        from snapshot_observation import validate_runtime_trace
+
+        copied = {"copy_started_at": 10, "copy_finished_at": 20}
+        profile = {"dropped_events": 0, "started_monotonic": 1, "completed_monotonic": 40,
+                   "event_limit": 65536, "events": [
+                       {"stage": "redis", "elapsed_ms": 1200, "started_monotonic": 9.9, "error": None},
+                       {"stage": "event-loop-lag", "elapsed_ms": 50, "started_monotonic": 15},
+                       {"stage": "redis", "elapsed_ms": 30, "started_monotonic": 30},
+                   ]}
+        proof = validate_runtime_trace(profile, copied)
+        self.assertEqual(proof["maximum_ms"], {"redis": 1200, "event-loop-lag": 50})
+        self.assertEqual(len(proof["events_in_copy"]), 2)
+        for changed in ({"dropped_events": 1}, {"started_monotonic": 11}, {"completed_monotonic": 19}):
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                validate_runtime_trace(profile | changed, copied)
+
     def test_live_snapshot_checks_full_catalog_and_fork_latency(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name);fixture, client = self.live_probe(root)
