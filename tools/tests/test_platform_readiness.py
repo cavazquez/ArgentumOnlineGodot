@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import threading
 from pathlib import Path
 import platform
 import sys
@@ -74,6 +75,48 @@ class PlatformReadinessTests(unittest.TestCase):
                 self.assertFalse(proof["passed"])
                 self.assertEqual(90, proof["elapsed_seconds"])
                 self.assertEqual({}, proof["ready_seconds"])
+
+    def test_both_clients_perform_real_operations_before_during_and_after_snapshot(self):
+        """La copia no acredita el tráfico autenticado sin transacciones cruzadas."""
+        completed = threading.Event()
+
+        def snapshot(*, on_start):
+            started = time.monotonic()
+            on_start()
+            if not completed.wait(5):
+                raise TimeoutError("No se ejercitaron las dos sesiones")
+            return {"passed": True, "copy_started_at": started,
+                    "copy_finished_at": time.monotonic()}
+
+        inner = Mock()
+        inner.verify_live_snapshot.side_effect = snapshot
+        self.world.fixture = inner
+        self.world.check_processes = Mock()
+        samples = []
+
+        def probe(index, phase, operation="session_ping"):
+            start = time.monotonic()
+            samples.append((index, phase, operation))
+            if phase == "snapshot" and index == 2 and operation == "session_swap":
+                completed.set()
+            return {"client": index, "phase": phase, "operation": operation,
+                    "started": start, "finished": time.monotonic(), "latency_ms": 10}
+
+        self.world.probe_session = probe
+        proof = self.world.exercise_live_snapshot()
+        self.assertTrue(proof["passed"])
+        for phase in ("before", "snapshot", "after"):
+            for index in (1, 2):
+                for operation in ("session_ping", "session_swap"):
+                    self.assertIn((index, phase, operation), samples)
+        self.assertIn({"client": 1, "operation": "session_swap"},
+                      proof["authenticated_operations_overlapping_copy"])
+        self.assertTrue((self.root / "authenticated-session-operations.json").is_file())
+
+    def test_game_ack_exceeding_original_deadline_fails(self):
+        self.world.command = Mock(return_value={"inventory_swap_ms": 5000})
+        with self.assertRaisesRegex(RuntimeError, "5 segundos"):
+            self.world.probe_session(1, "snapshot", "session_swap")
 
     def test_process_failure_is_immediate_and_its_arguments_are_not_copied_to_the_receipt(self):
         secret = "synthetic-secret-never-in-receipt"

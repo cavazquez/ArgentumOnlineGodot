@@ -4,6 +4,7 @@ extends RefCounted
 var host: Node
 var last_chat_tick := 0
 var session_ping_ms := -1
+var inventory_swap_ms := -1
 
 func run(owner: Node) -> bool:
 	host = owner
@@ -61,6 +62,7 @@ func snapshot() -> Dictionary:
 		"status_text": hub._status_label.text,
 		"audio_driver": AudioServer.get_driver_name(),
 		"session_ping_ms": session_ping_ms,
+		"inventory_swap_ms": inventory_swap_ms,
 		"modals": hub._VisibleModals().map(func(w): return w.name)}
 	for visible_character in screen._gameWorld.GetMapContainer()._characterCollection:
 		result.character_names[str(visible_character.instanceId)] = {"text": visible_character.GetCharacterName(),
@@ -298,6 +300,30 @@ func execute(command: Dictionary) -> bool:
 			if not Global.pingStatus.ends_with(" ms"): return false
 			session_ping_ms = int(Global.pingStatus.trim_suffix(" ms"))
 			return session_ping_ms >= 0 and session_ping_ms < 5000
+		"session_swap":
+			var slots: Inventory = game._gameContext.playerInventory
+			var first := slots.GetSlot(29)
+			var second := slots.GetSlot(0)
+			# El alta dejó la primera poción en el slot 30 y el slot 1 vacío.
+			# Intercambiarlos evita consumir objetos o alterar saldo durante la sonda.
+			if first.quantity == 0 and second.quantity == 0: return false
+			var source := 29 if first.quantity > 0 else 0
+			var destination := 0 if source == 29 else 29
+			if slots.GetSlot(destination).quantity != 0: return false
+			var item := slots.GetSlot(source)
+			var item_id := item.item.index
+			var amount := item.quantity
+			var drag_data = inventory.CreateDragData(source)
+			if not inventory.CanDropItem(destination, drag_data): return false
+			var started := Time.get_ticks_msec()
+			inventory.DropItem(destination, drag_data)
+			if not await host.wait_for(func():
+				var arrived := slots.GetSlot(destination)
+				return slots.GetSlot(source).quantity == 0 and arrived.quantity == amount and arrived.item.index == item_id,
+				"ACK de inventario durante BGSAVE", 5.0):
+				return false
+			inventory_swap_ms = Time.get_ticks_msec() - started
+			return inventory_swap_ms < 5000
 		"snapshot", "soak":
 			pass
 		"chat":
