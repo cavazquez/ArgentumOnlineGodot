@@ -3,6 +3,7 @@ extends RefCounted
 # Controlador de UI real; el runner comprueba por separado las expectativas persistidas.
 var host: Node
 var last_chat_tick := 0
+var session_ping_ms := -1
 
 func run(owner: Node) -> bool:
 	host = owner
@@ -59,6 +60,7 @@ func snapshot() -> Dictionary:
 			"blind": context.userCiego, "meditating": context.userMeditar},
 		"status_text": hub._status_label.text,
 		"audio_driver": AudioServer.get_driver_name(),
+		"session_ping_ms": session_ping_ms,
 		"modals": hub._VisibleModals().map(func(w): return w.name)}
 	for visible_character in screen._gameWorld.GetMapContainer()._characterCollection:
 		result.character_names[str(visible_character.instanceId)] = {"text": visible_character.GetCharacterName(),
@@ -287,6 +289,15 @@ func execute(command: Dictionary) -> bool:
 				button.pressed.emit()
 				if window._confirmation.visible: window._confirmation.confirmed.emit()
 			else: return false
+		"session_ping":
+			if game._gameContext.pingTime != 0: return false
+			game._OnPingTimerTimeout()
+			if game._gameContext.pingTime == 0: return false
+			if not await host.wait_for(func(): return game._gameContext.pingTime == 0, "PONG de sesión autenticada", 5.0):
+				return false
+			if not Global.pingStatus.ends_with(" ms"): return false
+			session_ping_ms = int(Global.pingStatus.trim_suffix(" ms"))
+			return session_ping_ms >= 0 and session_ping_ms < 5000
 		"snapshot", "soak":
 			pass
 		"chat":

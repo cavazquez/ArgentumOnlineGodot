@@ -4,6 +4,8 @@ import json
 import platform
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 from r10_world import R10World, prepare_fixture
 
@@ -45,10 +47,53 @@ class PlatformWorld(R10World):
             pending.write_text(json.dumps(proof, indent=2) + "\n")
             pending.replace(self.output / "platform-readiness.json")
 
+    def probe_session(self, index, phase):
+        # El PING viaja por la conexión TLS autenticada de cada Godot.
+        started = time.monotonic()
+        view = self.command(index, "session_ping", response_timeout=10)
+        elapsed = view.get("session_ping_ms")
+        if not isinstance(elapsed, (int, float)) or not 0 <= elapsed < 5000:
+            raise RuntimeError(f"Cliente {index}: PING del juego excedió los 5 segundos")
+        return {"client": index, "phase": phase, "started": started,
+                "finished": time.monotonic(), "ping_ms": elapsed}
+
+    def exercise_live_snapshot(self):
+        rows = [self.probe_session(index, "before") for index in (1, 2)]
+        signal = Event()
+        try:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(self.fixture.verify_live_snapshot, on_start=signal.set)
+                # Si el guardado falla antes de iniciar, conservar la excepción original.
+                while not signal.wait(0.05):
+                    self.check_processes()
+                    if future.done():
+                        return future.result()
+                while True:
+                    rows.extend(self.probe_session(index, "snapshot") for index in (1, 2))
+                    if future.done():
+                        proof = future.result()
+                        break
+                rows.extend(self.probe_session(index, "after") for index in (1, 2))
+            overlapping = sorted({
+                row["client"] for row in rows
+                if row["phase"] == "snapshot"
+                and row["started"] < proof["copy_finished_at"]
+                and row["finished"] >= proof["copy_started_at"]
+            })
+            if not overlapping:
+                raise RuntimeError("No hubo ningún PING de Godot durante la copia de Redis")
+            proof["authenticated_session_pings"] = rows
+            proof["authenticated_clients_overlapping_copy"] = overlapping
+            return proof
+        finally:
+            (self.output / "authenticated-session-pings.json").write_text(
+                json.dumps(rows, indent=2) + "\n"
+            )
+
     def run(self, locations):
         self.wait_for_ready()
         if sys.platform == "win32":
-            proof = self.fixture.verify_live_snapshot()
+            proof = self.exercise_live_snapshot()
             self.passed("windows-live-snapshot", "RDB del catálogo completo con dos sesiones activas", **proof)
         for index in (1, 2):
             if sys.platform == "win32":
@@ -65,6 +110,9 @@ class PlatformWorld(R10World):
                 raise RuntimeError("Portable incompleto: " + json.dumps(probe))
             self.command(index, "screenshot", path=str(self.output / f"platform-{index}.png"))
             self.passed(f"platform-{index}", "Renderizado, audio, controles y preferencias nativos", **probe)
+        if sys.platform == "win32":
+            pings = [self.probe_session(index, "after-platform-probe") for index in (1, 2)]
+            self.passed("windows-after-native-probes", "Ambas sesiones responden después de las sondas nativas", pings=pings)
         for index in (1, 2):
             if sys.platform == "win32": self.command(index, "native_window", action="restore")
             self.command(index, "soak")

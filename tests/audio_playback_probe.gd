@@ -18,3 +18,18 @@ static func played(owner: Node, wave: int = 17) -> bool:
 			return true
 		await owner.get_tree().process_frame
 	return false
+
+
+# La música debe provenir del flujo de login o del paquete PlayMidi del mapa.
+static func music_playing(expected_track: int = 0) -> bool:
+	var player := AudioManager._music
+	return (
+		is_instance_valid(player)
+		and player.playing
+		and player.stream is AudioStreamOggVorbis
+		and player.get_playback_position() > 0.0
+		and AudioManager._track > 0
+		and (expected_track == 0 or AudioManager._track == expected_track)
+		and player.volume_db > -60.0
+		and not AudioServer.is_bus_mute(AudioServer.get_bus_index("Master"))
+	)

@@ -107,6 +107,7 @@ def smoke(candidate, server, engine, output, redis_runtime, server_bundle=None, 
         else:
             command += ["--source"]
         if redis_runtime: command += ["--redis-runtime", str(redis_runtime)]
+        if target == "windows": command += ["--server-profile"]
         subprocess.run(command, cwd=runtime, check=True)
         result = json.loads((proof_dir / "result.json").read_text())
         steps = json.loads((proof_dir / "r10-scenarios.json").read_text())
