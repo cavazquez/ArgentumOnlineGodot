@@ -308,43 +308,53 @@ class NativeRedis:
 
     def verify_live_snapshot(self):
         """Fuerza el fork del catálogo completo mientras siguen vivas dos sesiones."""
+        from snapshot_observation import SnapshotObservation
+
         proof = {"passed": False, "production_data_used": False, "kernel": self.kernel}
+        observation = SnapshotObservation(self)
         try:
-            with self.client() as client:
+            # El servicio ya inició. No repetir la conexión ni el primer comando
+            # si Redis no contesta mientras están jugando los dos clientes.
+            with self.client(wait_for_startup=False) as raw, observation:
+                client = observation.wrap(raw)
+                client.config_set("latency-monitor-threshold", 10)
                 proof["keys"] = client.dbsize()
                 if proof["keys"] < 400000:
                     raise RuntimeError("BGSAVE requiere el catálogo individual completo")
                 deadline = time.monotonic() + 30
-                while client.info("persistence")["rdb_bgsave_in_progress"]:
-                    if time.monotonic() > deadline:
-                        raise TimeoutError("La copia previa de Redis no terminó")
-                    time.sleep(0.05)
-                started = time.monotonic()
+
+                def wait_for_snapshot(*, live):
+                    while True:
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("La copia de Redis no terminó a tiempo")
+                        if live:
+                            client.ping()
+                        state = client.info("persistence")
+                        # También importa lo que demoró el último INFO con estado listo.
+                        if time.monotonic() >= deadline:
+                            raise TimeoutError("La copia de Redis no terminó a tiempo")
+                        if not state["rdb_bgsave_in_progress"]:
+                            return state
+                        time.sleep(0.05)
+
+                wait_for_snapshot(live=False)
+                observation.data["copy_started_at"] = time.monotonic()
                 client.bgsave()
-                maximum = time.monotonic() - started
-                while True:
-                    started = time.monotonic()
-                    client.ping()
-                    maximum = max(maximum, time.monotonic() - started)
-                    state = client.info("persistence")
-                    if not state["rdb_bgsave_in_progress"]:
-                        break
-                    if time.monotonic() > deadline:
-                        raise TimeoutError("La copia en juego de Redis no terminó")
-                    time.sleep(0.05)
-                proof.update(maximum_roundtrip_seconds=maximum,
-                             latest_fork_usec=client.info("stats")["latest_fork_usec"],
+                state = wait_for_snapshot(live=True)
+                observation.data["copy_finished_at"] = time.monotonic()
+                proof.update(latest_fork_usec=client.info("stats")["latest_fork_usec"],
                              rdb_last_bgsave_status=state["rdb_last_bgsave_status"])
                 settings = client.config_get("appendonly", "appendfsync", "stop-writes-on-bgsave-error")
                 proof["durability"] = settings
-                if maximum >= 5 or proof["latest_fork_usec"] >= 5000000:
+                if proof["latest_fork_usec"] >= 5000000:
                     raise RuntimeError("La copia de Redis excedió el plazo del juego")
                 if state["rdb_last_bgsave_status"] != "ok" or settings != {
                     "appendonly": "yes", "appendfsync": "always", "stop-writes-on-bgsave-error": "yes"
                 }:
                     raise RuntimeError("La copia en juego perdió persistencia")
-                proof["passed"] = True
+            proof["passed"] = True
         finally:
+            proof.update(observation.summary())
             if self.evidence is not None:
                 (self.evidence / "native-redis-live-snapshot.json").write_text(json.dumps(proof, indent=2) + "\n")
         return proof
@@ -362,7 +372,7 @@ class NativeRedis:
         if self.process.wait(timeout=15) != 0:
             raise RuntimeError("Redis no terminó normalmente antes de su reinicio")
 
-    def client(self, *, socket_limit=5):
+    def client(self, *, socket_limit=5, wait_for_startup=True):
         from redis import Redis, ConnectionError, TimeoutError as RedisTimeoutError
         from redis.backoff import NoBackoff
         from redis.retry import Retry
@@ -376,6 +386,8 @@ class NativeRedis:
             socket_connect_timeout=1,
             retry=Retry(NoBackoff(), 0),
         )
+        if not wait_for_startup:
+            return client
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             try:
@@ -704,6 +716,8 @@ def worker(args):
             return server
 
         scenario.restart_server = restart_server
+        if isinstance(redis, NativeRedis):
+            redis.snapshot_endpoint = (endpoint, certificate)
         scenario_steps = scenario.run(locations)
         from src.utils.redis_config import RedisKeys
 
