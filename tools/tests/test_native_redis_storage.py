@@ -3,11 +3,13 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from contextlib import nullcontext
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 spec = importlib.util.spec_from_file_location("integration_world", Path(__file__).parents[1] / "integration-world.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -78,8 +80,17 @@ class NativeRedisStorageTests(unittest.TestCase):
         state = {"rdb_bgsave_in_progress": 0, "rdb_last_bgsave_status": status}
         client = SimpleNamespace(dbsize=Mock(return_value=keys), bgsave=Mock(), ping=Mock(),
             info=Mock(side_effect=lambda section: state if section == "persistence" else {"latest_fork_usec": fork}),
+            config_set=Mock(return_value=True), latency_latest=Mock(return_value=[]),
             config_get=Mock(return_value={"appendonly": "yes", "appendfsync": fsync, "stop-writes-on-bgsave-error": "yes"}))
         fixture.client = Mock(side_effect=lambda **kwargs: nullcontext(client))
+        # La prueba unitaria controla los tiempos. El runner nativo abre ambas conexiones.
+        def ready(observer):
+            for key in observer.ready:
+                observer.after[key].set()
+                observer.data[key].append({"ok": True, "seconds": 0.01})
+        observers = patch("snapshot_observation.SnapshotObservation.start_monitors", ready)
+        observers.start()
+        self.addCleanup(observers.stop)
         return fixture, client
 
     def test_live_snapshot_checks_full_catalog_and_fork_latency(self):
@@ -93,6 +104,15 @@ class NativeRedisStorageTests(unittest.TestCase):
             client.bgsave.assert_called_once_with()
             client.ping.assert_called_once_with()
             self.assertEqual(json.loads((root / "native-redis-live-snapshot.json").read_text()), proof)
+            trace = json.loads((root / "windows-snapshot-observation.json").read_text())
+            self.assertEqual(proof["commands_measured"], len(trace["commands"]))
+            self.assertEqual([cmd["command"] for cmd in trace["commands"]], [
+                "config_set", "dbsize", "info", "bgsave", "ping", "info", "info", "config_get",
+                "latency_latest", "info", "info", "info",
+            ])
+            self.assertTrue(all(call.kwargs == {"wait_for_startup": False}
+                                for call in fixture.client.call_args_list))
+            self.assertNotIn(fixture.password_file.read_text(), json.dumps(trace))
 
     def test_live_snapshot_rejects_stall_loss_of_durability_and_small_fixture(self):
         for options in ({"keys": 1}, {"fork": 5000000}, {"status": "err"}, {"fsync": "no"}):
@@ -108,6 +128,63 @@ class NativeRedisStorageTests(unittest.TestCase):
             with self.assertRaises(TimeoutError): fixture.verify_live_snapshot()
             client.bgsave.assert_called_once_with()
             self.assertFalse(json.loads((root / "native-redis-live-snapshot.json").read_text())["passed"])
+
+    def test_slow_final_info_or_config_cannot_pass_with_fast_ping(self):
+        for command in ("info", "config_get"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as name:
+                root = Path(name)
+                fixture, client = self.live_probe(root)
+                clock = [0.0]
+                def delay(*args):
+                    if command == "config_get":
+                        clock[0] += 5
+                        return client.config_get.return_value
+                    if client.info.call_count == 2:
+                        clock[0] += 5
+                    return {"rdb_bgsave_in_progress": 0, "rdb_last_bgsave_status": "ok",
+                            "latest_fork_usec": 500}
+                getattr(client, command).side_effect = delay
+                with patch.object(module.time, "monotonic", side_effect=lambda: clock[0]):
+                    with self.assertRaisesRegex(TimeoutError, command):
+                        fixture.verify_live_snapshot()
+                proof = json.loads((root / "native-redis-live-snapshot.json").read_text())
+                self.assertFalse(proof["passed"])
+                self.assertEqual(proof["maximum_roundtrip_seconds"], 5)
+                client.bgsave.assert_called_once_with()
+
+    def test_last_ready_info_still_obeys_total_deadline(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            fixture, client = self.live_probe(root)
+            clock = [0.0]
+            def progress(section):
+                if section == "persistence" and client.bgsave.called and clock[0] < 30:
+                    clock[0] += 3
+                    return {"rdb_bgsave_in_progress": clock[0] < 30, "rdb_last_bgsave_status": "ok"}
+                return {"rdb_bgsave_in_progress": 0, "latest_fork_usec": 100}
+            client.info.side_effect = progress
+            with patch.object(module.time, "monotonic", side_effect=lambda: clock[0]), patch.object(module.time, "sleep"):
+                with self.assertRaisesRegex(TimeoutError, "no terminó"):
+                    fixture.verify_live_snapshot()
+            self.assertEqual(clock[0], 30)
+            client.bgsave.assert_called_once_with()
+
+    def test_failed_background_probe_and_missing_latency_events_fail_the_proof(self):
+        for name in ("async_redis_ping", "tls_game_ping", "latency"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as parent:
+                root = Path(parent)
+                fixture, client = self.live_probe(root)
+                def samples(observer):
+                    for key in observer.ready:
+                        observer.after[key].set()
+                        observer.data[key].append({"ok": True, "seconds": 5 if key == name else 0.1})
+                if name == "latency":
+                    client.latency_latest.side_effect = TimeoutError("secret sample")
+                with patch("snapshot_observation.SnapshotObservation.start_monitors", samples):
+                    with self.assertRaises(RuntimeError):
+                        fixture.verify_live_snapshot()
+                self.assertFalse(json.loads((root / "native-redis-live-snapshot.json").read_text())["passed"])
+                self.assertNotIn("secret sample", (root / "windows-snapshot-observation.json").read_text())
 
     def persistence_probe(self, root, *, restored="synthetic-payload", fsync="always"):
         fixture = self.fixture(root)
