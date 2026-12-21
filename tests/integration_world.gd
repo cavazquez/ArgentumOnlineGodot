@@ -42,6 +42,10 @@ func _ready() -> void:
 	var login = load("res://screens/login_screen.tscn").instantiate()
 	ScreenController.SwitchScreen(login)
 	await get_tree().process_frame
+	if expected_audio == "PulseAudio":
+		if not await wait_for(func(): return AudioPlaybackProbe.music_playing(AudioManager.INTRO_TRACK), "reproducción de la introducción", 5.0):
+			return
+		print("INTEGRATION_AUDIO_INTRO: track=", AudioManager._track, " position=", AudioManager._music.get_playback_position())
 	login.get_node("%Ip").text = "127.0.0.1"
 	login.get_node("%Port").value = int(OS.get_environment("PYAO_TEST_PORT"))
 	login.get_node("%UseTLS").button_pressed = true
@@ -79,6 +83,16 @@ func _ready() -> void:
 	inventory.DropItem(29, inventory.CreateDragData(0))
 	if not await wait_for(func(): return inventory_ack(game_id, item_id), "ACK de inventario en slot 30"):
 		return
+	if expected_audio == "PulseAudio":
+		if not await wait_for(AudioPlaybackProbe.music_playing, "reproducción de la música del mapa", 5.0):
+			return
+		var track := AudioManager._track
+		var position := AudioManager._music.get_playback_position()
+		if not await AudioPlaybackProbe.played(self):
+			push_error("INTEGRATION_WORLD: el sonido WAV no avanzó en el mixer")
+			get_tree().quit(1)
+			return
+		print("INTEGRATION_AUDIO_PLAYBACK: PASS track=", track, " position=", position, " wave=17")
 	print("INTEGRATION_WORLD: READY map=", game._gameContext.player_map, " slots=30 tls=true")
 	if not OS.get_environment("PYAO_TEST_CONTROL").is_empty():
 		var controller_path := "res://tests/mechanics_client.gd" if OS.get_environment("PYAO_TEST_MECHANICS") == "1" else "res://tests/r10_client.gd"

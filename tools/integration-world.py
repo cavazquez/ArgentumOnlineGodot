@@ -306,7 +306,7 @@ class NativeRedis:
         if self.evidence is not None:
             (self.evidence / "native-redis-persistence.json").write_text(json.dumps({"passed": True, "payload_bytes": len(payload), "payload_sha256": expected, "rdb_saved": True, "rdb_checksum_verified": True, "aof_restarted": True, "payload_preserved": True, "appendfsync": "always", "production_data_used": False}, indent=2) + "\n")
 
-    def verify_live_snapshot(self):
+    def verify_live_snapshot(self, *, on_start=None):
         """Fuerza el fork del catálogo completo mientras siguen vivas dos sesiones."""
         from snapshot_observation import SnapshotObservation
 
@@ -339,6 +339,8 @@ class NativeRedis:
 
                 wait_for_snapshot(live=False)
                 observation.data["copy_started_at"] = time.monotonic()
+                if on_start is not None:
+                    on_start()
                 client.bgsave()
                 state = wait_for_snapshot(live=True)
                 observation.data["copy_finished_at"] = time.monotonic()
@@ -355,6 +357,9 @@ class NativeRedis:
             proof["passed"] = True
         finally:
             proof.update(observation.summary())
+            for key in ("copy_started_at", "copy_finished_at"):
+                if key in observation.data:
+                    proof[key] = observation.data[key]
             if self.evidence is not None:
                 (self.evidence / "native-redis-live-snapshot.json").write_text(json.dumps(proof, indent=2) + "\n")
         return proof
@@ -792,6 +797,8 @@ def worker(args):
                 raise RuntimeError(
                     "El export no ejecutó el perfil nativo de aceptación"
                 )
+            if args.client_audio == "PulseAudio" and "INTEGRATION_AUDIO_PLAYBACK: PASS" not in log:
+                raise RuntimeError(f"Godot {index} no acredita reproducción de música y sonido")
             measured = re.search(r"INTEGRATION_WORLD: PASS seconds=([0-9.]+)", log)
             if measured is None or float(measured[1]) < args.seconds:
                 raise RuntimeError("Godot no acredita la duración solicitada")
@@ -972,6 +979,10 @@ def worker(args):
                 re.search(r"INTEGRATION_AUDIO_DRIVER: (\w+)", (output / f"godot-{i}.log").read_text()).group(1)
                 for i in (1, 2)
             ],
+            "audio_playback_verified": [
+                "INTEGRATION_AUDIO_PLAYBACK: PASS" in (output / f"godot-{i}.log").read_text()
+                for i in (1, 2)
+            ],
             "graceful_sigterm": True,
             "periodic_screenshots": periodic_screenshots,
         }
@@ -1045,7 +1056,7 @@ def main():
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--client-audio", choices=("Dummy", "PulseAudio"),
                         help="Driver explícito para ambos clientes; permite audio audible en desarrollo")
-    parser.add_argument("--server-profile", action="store_true", help="Diagnóstico acotado de latencias, sólo para el servidor fuente de la fixture")
+    parser.add_argument("--server-profile", action="store_true", help="Diagnóstico acotado de latencias dentro del servidor de la fixture")
     parser.add_argument("--verbose-clients", action="store_true", help="Conservar diagnósticos de recursos al cerrar Godot")
     parser.add_argument(
         "--server-debug",
@@ -1067,8 +1078,6 @@ def main():
     )
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.server_profile and not args.source:
-        parser.error("El perfil de latencias requiere --source")
     if args.server_bundle and args.source:
         parser.error("El Python privado requiere el wheel instalado, no --source")
     if not 10 <= args.seconds <= 7200:
