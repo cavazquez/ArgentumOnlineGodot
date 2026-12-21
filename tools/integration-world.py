@@ -579,7 +579,12 @@ def worker(args):
             entry = args.server_bundle / ("pyao-server.exe" if os.name == "nt" else "pyao-server")
         server_entry = [sys.executable, "-m", "src.run_server"] if args.source else [str(entry)]
         if args.server_profile:
-            server_entry = [sys.executable, "-m", "tools.profile_runtime", "--output", str(output / "runtime-profile.json"), "--"]
+            server_entry = [sys.executable, "-m", "tools.profile_runtime", "--output", str(output / "runtime-profile.json")]
+            if windows_platform:
+                # El guardado completo y las sondas nativas requieren conservar
+                # también los eventos anteriores al cierre de ambos clientes.
+                server_entry += ["--event-limit", "65536"]
+            server_entry += ["--"]
         server = subprocess.Popen(
             [
                 *server_entry,
@@ -957,6 +962,12 @@ def worker(args):
                     raise RuntimeError("SIGTERM dejó una reserva de sesión activa")
         if server.returncode != 0:
             raise RuntimeError("El servidor no terminó limpiamente con SIGTERM")
+        if windows_platform and args.server_profile:
+            from snapshot_observation import validate_runtime_trace
+            profile = json.loads((output / "runtime-profile.json").read_text())
+            copy = json.loads((output / "native-redis-live-snapshot.json").read_text())
+            trace = validate_runtime_trace(profile, copy)
+            (output / "snapshot-server-trace.json").write_text(json.dumps(trace, indent=2) + "\n")
         elapsed = time.monotonic() - started
         proof = {
             "passed": True,
