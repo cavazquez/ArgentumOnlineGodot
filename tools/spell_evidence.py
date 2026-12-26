@@ -19,6 +19,13 @@ def visual_failures(row, spell):
 
     if not actors:
         return ["sin destinatario del FX"]
+    # Trasladar mascota mueve una sola compañera, incluso si hay dos lobos.
+    # Las invocaciones sí deben animar todas las criaturas recién creadas.
+    if spell.get("warps_pet"):
+        moved = {e["char_index"] for e in row["caster_fx_packets"] if e["fx"] == row["expected_fx"]}
+        if len(moved) != 1 or not moved <= actors:
+            return ["traslado sin una mascota válida"]
+        actors = moved
     failures = []
     for label in ("caster", "peer"):
         packets = [

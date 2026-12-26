@@ -60,6 +60,11 @@ class VisualInventoryTests(unittest.TestCase):
         spell = {"invokes": True}
         cast["pets"] = [{"char_index": "8"}, {"char_index": "9"}]
         self.assertTrue(module.visual_failures(cast, spell))
+        warp = {"warps_pet": True}
+        self.assertFalse(module.visual_failures(cast, warp))
+        cast["peer_fx_packets"][0]["char_index"] = 9
+        self.assertTrue(module.visual_failures(cast, warp))
+        cast["peer_fx_packets"][0]["char_index"] = 8
         for role in ("caster", "peer"):
             packets = cast[role + "_fx_packets"]
             frames = cast[role + "_frames"]
