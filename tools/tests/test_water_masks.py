@@ -3,7 +3,6 @@
 import base64
 import importlib.util
 import json
-import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -23,7 +22,6 @@ class WaterMaskTests(unittest.TestCase):
         self.assertEqual(set(data["maps"]), {str(n) for n in range(1, 291)})
         self.assertEqual(set(data["maps"]), {p.stem[3:] for p in scenes.glob("Map*.tscn")})
         self.assertEqual(module.sync_scenes(data, scenes, check=True), [])
-
 
     def test_shore_update_preserves_other_flags_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as work:
