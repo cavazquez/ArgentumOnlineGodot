@@ -20,13 +20,52 @@ spec.loader.exec_module(world)
 
 
 class WindowsRenderBudgetTests(unittest.TestCase):
+    def test_engine_identity_probes_are_bounded_and_use_files(self):
+        def version(args, *, stdout, check, timeout):
+            self.assertEqual(timeout, 30)
+            self.assertTrue(check)
+            self.assertEqual(args[-1], "--version")
+            stdout.write(b"4.7.2.stable.official.ed1daf0bf\r\n")
+
+        with patch.object(world.subprocess, "run", side_effect=version) as run:
+            self.assertEqual(world.engine_version("editor"), "4.7.2.stable.official.ed1daf0bf")
+            self.assertEqual(world.engine_version("game", exported=True), "4.7.2.stable.official.ed1daf0bf")
+            self.assertEqual(run.call_args.args[0], ["game", "--headless", "--version"])
+
+    def test_failed_identity_probe_cannot_approve_a_portable(self):
+        with patch.object(world.subprocess, "run", side_effect=world.subprocess.TimeoutExpired("game", 30)):
+            with self.assertRaises(world.subprocess.TimeoutExpired):
+                world.engine_version("game", exported=True)
+
     def test_only_renderers_lose_priority_and_keep_their_own_process_group(self):
-        windows = SimpleNamespace(CREATE_NEW_PROCESS_GROUP=512, BELOW_NORMAL_PRIORITY_CLASS=16384)
+        windows = SimpleNamespace(CREATE_NEW_PROCESS_GROUP=512, BELOW_NORMAL_PRIORITY_CLASS=16384, NORMAL_PRIORITY_CLASS=32)
         with patch.object(world, "os", SimpleNamespace(name="nt")), patch.object(world, "subprocess", windows):
             self.assertEqual(world.child_process_options(), {"creationflags": 512})
+            self.assertEqual(world.child_process_options(native_server=True), {"creationflags": 512 | 32})
             self.assertEqual(world.child_process_options(background_renderer=True), {"creationflags": 512 | 16384})
         with patch.object(world, "os", SimpleNamespace(name="posix")):
             self.assertEqual(world.child_process_options(background_renderer=True), {})
+
+    def test_ready_corrects_inherited_low_server_and_raised_renderer_priority(self):
+        # Clases registradas en los tres ensayos nativos del 26/12.
+        priorities = {1: 16384, 2: 32768, 3: 16384}
+        api = budget.WindowsProcesses.__new__(budget.WindowsProcesses)
+        api.priority = priorities.__getitem__
+        api.set_priority = Mock(side_effect=lambda handle, value: priorities.update({handle: value}) or True)
+        server, first, second = (SimpleNamespace(_handle=value) for value in (1, 2, 3))
+        windows = SimpleNamespace(NORMAL_PRIORITY_CLASS=32, BELOW_NORMAL_PRIORITY_CLASS=16384)
+        with tempfile.TemporaryDirectory() as name, patch.object(budget, "subprocess", windows):
+            path = Path(name)
+            api.verify_priorities(path, server, [first, second])
+            recorded = json.loads((path / "windows-ready-priorities.json").read_text())
+            self.assertEqual(priorities, {1: 32, 2: 16384, 3: 16384})
+            self.assertEqual(api.set_priority.call_count, 2)
+            self.assertEqual(recorded["client1"], {"before": 32768, "expected": 16384, "effective": 16384})
+            self.assertEqual(recorded["server"]["effective"], 32)
+            priorities[1] = 16384
+            api.set_priority = Mock(return_value=True)
+            with self.assertRaisesRegex(RuntimeError, "Prioridad inesperada"):
+                api.verify_priorities(path, server, [first, second])
 
     def test_affinity_reserves_one_cpu_within_the_runners_actual_mask(self):
         self.assertEqual(budget.renderer_mask(0b1111), 0b1110)
@@ -61,4 +100,5 @@ class WindowsRenderBudgetTests(unittest.TestCase):
         self.assertEqual(records[0]["processes"]["server"]["priority_class"], 32)
         self.assertGreaterEqual(len(records), 3)
         self.assertGreaterEqual(records[-1]["monotonic"], records[1]["monotonic"])
+        self.assertEqual(records[-1]["priority_class"], {"server": 32, "client1": 16384, "client2": 16384})
         self.assertEqual(records[-1]["cpu_ms"], {"server": 10, "client1": 20, "client2": 30})

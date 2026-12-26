@@ -110,6 +110,50 @@ class NativeRedisStorageTests(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(RuntimeError):
                 validate_runtime_trace(profile | changed, copied)
 
+    def test_server_redis_timeout_blocks_acceptance_even_when_external_probes_pass(self):
+        from snapshot_observation import validate_runtime_trace
+
+        copied = {"sessions_started_at": 5, "copy_started_at": 15, "copy_finished_at": 20}
+        profile = {"dropped_events": 0, "started_monotonic": 1, "completed_monotonic": 50,
+                   "event_limit": 65536}
+        for time, stage, elapsed, error in (
+            (5, "resource-transaction", 9363, None),
+            (6, "redis-read-response", 4800, "TimeoutError"),
+            (16, "event-loop-lag", 5000, None),
+            (22, "packet:TaskMoveItem", 5010, None),
+        ):
+            with self.subTest(stage=stage), self.assertRaisesRegex(RuntimeError, "5 segundos"):
+                profile["events"] = [{"stage": stage, "started_monotonic": time,
+                                      "elapsed_ms": elapsed, "error": error}]
+                validate_runtime_trace(profile, copied, [{"finished": 30}])
+
+    def test_before_copy_failure_keeps_both_probes_and_skips_the_fork(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            fixture, client = self.live_probe(root)
+            before = Mock(side_effect=TimeoutError("private password"))
+            with self.assertRaises(TimeoutError):
+                fixture.verify_live_snapshot(before_copy=before)
+            client.bgsave.assert_not_called()
+            client.config_set.assert_called_once_with("latency-monitor-threshold", 10)
+            client.latency_latest.assert_called_once_with()
+            proof = json.loads((root / "native-redis-live-snapshot.json").read_text())
+            self.assertFalse(proof["passed"])
+            self.assertIn("sessions_started_at", proof)
+            self.assertNotIn("copy_started_at", proof)
+            self.assertEqual(proof["tls_game_ping_count"], 1)
+            self.assertEqual(proof["async_redis_ping_count"], 1)
+            self.assertNotIn("private password", (root / "windows-snapshot-observation.json").read_text())
+
+    def test_no_inventory_credit_until_redis_accepts_bgsave(self):
+        with tempfile.TemporaryDirectory() as name:
+            fixture, client = self.live_probe(Path(name))
+            order = []
+            client.bgsave.side_effect = lambda: order.append("bgsave")
+            fixture.verify_live_snapshot(before_copy=lambda: order.append("before"),
+                                         on_start=lambda: order.append("on_start"))
+            self.assertEqual(order, ["before", "bgsave", "on_start"])
+
     def test_live_snapshot_checks_full_catalog_and_fork_latency(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name);fixture, client = self.live_probe(root)

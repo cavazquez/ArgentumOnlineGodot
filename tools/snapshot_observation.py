@@ -13,22 +13,34 @@ LIMIT = 5
 PROBES = ("tls_game_ping", "async_redis_ping")
 
 
-def validate_runtime_trace(profile, copy):
+def validate_runtime_trace(profile, copy, sessions=()):
     """Confirma que el perfil cubre la copia sin perder los eventos por saturación."""
     start, end = copy["copy_started_at"], copy["copy_finished_at"]
+    first = copy.get("sessions_started_at", start)
+    last = max([end, *(row["finished"] for row in sessions)])
     if (
         profile["dropped_events"] != 0
-        or not profile["started_monotonic"] <= start <= end <= profile["completed_monotonic"]
+        or not profile["started_monotonic"] <= first <= start <= end <= last <= profile["completed_monotonic"]
     ):
         raise RuntimeError("El diagnóstico del servidor perdió el intervalo de BGSAVE")
     events = [
         row for row in profile["events"]
-        if row["started_monotonic"] <= end
+        if row["started_monotonic"] <= last
+        and row["started_monotonic"] + row["elapsed_ms"] / 1000 >= first
+    ]
+    # También puede fallar la primera confirmación de inventario sin llegar a
+    # arrancar la copia. Una sonda externa rápida nunca absuelve esa demora.
+    for row in events:
+        if row["stage"].startswith(("redis", "event-loop-lag", "resource-transaction", "packet:TaskMoveItem")):
+            if row.get("error") == "TimeoutError" or row["elapsed_ms"] >= LIMIT * 1000:
+                raise RuntimeError("El servidor agotó el plazo de 5 segundos: " + row["stage"])
+    in_copy = [
+        row for row in events if row["started_monotonic"] <= end
         and row["started_monotonic"] + row["elapsed_ms"] / 1000 >= start
     ]
     errors = {}
     maximum = {}
-    for row in events:
+    for row in in_copy:
         stage = row["stage"]
         maximum[stage] = max(maximum.get(stage, 0), row["elapsed_ms"])
         error = row.get("error")
@@ -37,7 +49,9 @@ def validate_runtime_trace(profile, copy):
             errors[key] = errors.get(key, 0) + 1
     return {"passed": True, "copy_started_at": start, "copy_finished_at": end,
             "event_limit": profile["event_limit"], "dropped_events": 0,
-            "events_in_copy": events, "maximum_ms": maximum, "errors": errors}
+            "first_session_at": first, "last_session_at": last,
+            "session_event_count": len(events),
+            "events_in_copy": in_copy, "maximum_ms": maximum, "errors": errors}
 
 
 class TimedRedis:
