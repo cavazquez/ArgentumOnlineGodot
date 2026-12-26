@@ -213,6 +213,7 @@ func _run() -> void:
 		_check(voice != null and voice.playing and voice.stream.resource_path == "res://Assets/Sfx/%d.wav" % wave, "El WAV de control del NPC no inició reproducción")
 	audio_screen.free()
 	AudioManager.StopAll()
+	await _check_audio_observer()
 	AudioManager.PlayAudio(3)
 	var sound := AudioManager.get_child(0) as AudioStreamPlayer
 	var stream_ref: WeakRef = weakref(sound.stream)
@@ -227,6 +228,21 @@ func _run() -> void:
 	_check(AudioManager.IsDrained(), "El mixer conserva reproducciones al cerrar")
 	print("MECHANICS_SMOKE: ", "FAIL" if _failed else "PASS")
 	get_tree().quit(1 if _failed else 0)
+
+func _check_audio_observer() -> void:
+	var observer := preload("res://tests/mechanics_client.gd").new()
+	observer.capture_label = "npc"
+	observer._watch_audio()
+	AudioManager.PlayAudio(17)
+	AudioManager.StopAll() # Cambio de mapa antes de ejecutar la observación.
+	AudioManager.PlayAudio(25) # El reproductor entra al árbol antes de play().
+	await get_tree().process_frame
+	_check(observer.audio_frames.size() == 1, "Se registró un reproductor destruido o se perdió el vigente")
+	if observer.audio_frames.size() == 1:
+		var row: Dictionary = observer.audio_frames[0]
+		_check(row.resource == "res://Assets/Sfx/25.wav" and row.started and row.label == "npc", "La observación no registró el inicio real del WAV")
+	AudioManager.child_entered_tree.disconnect(observer._audio_entered)
+	AudioManager.StopAll()
 
 func _check_character_animations() -> void:
 	var actor: Character = GameWorld.CharacterScene.instantiate()
