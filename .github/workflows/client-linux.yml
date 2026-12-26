@@ -23,7 +23,7 @@ on:
         type: string
         required: true
       test_gameplay:
-        description: Ejecutar regresiones nativas sin construir Snaps ni otros portables
+        description: Probar mecánicas (all incluye también web)
         type: choice
         options: [none, storage-protocol, lottery, classic-chat, npcs, visual-sync, equipment, durable-items, accessories, npc-loot, world-routes, lifetime-stats, structure-profile, all]
         default: none
@@ -74,6 +74,7 @@ jobs:
 
   portable-native:
     needs: native-config
+    name: portable-native (${{ matrix.target }}, ${{ matrix.runner }})
     if: github.event_name == 'workflow_dispatch' && (inputs.build_packages || inputs.native_only)
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -172,10 +173,17 @@ jobs:
           test "${#server_manifests[@]}" -eq 1
           test "${#client_manifests[@]}" -eq 1
           uv run --project build/server-under-test --locked --group build python -m tools.check_native_channels --server "${server_manifests[0]}" --client "${client_manifests[0]}" --output build/channel-verification
+      - name: Comparar el ejecutable universal con su arquitectura nativa
+        if: runner.os == 'macOS'
+        env:
+          MAC_RUNNER: ${{ matrix.runner }}
+        run: |
+          python tools/macos_size.py --candidate build/portable-candidate --runner "$MAC_RUNNER" --proof build/native-verification/native-proof.json --output build/native-verification/macos-size.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: portable-${{ matrix.target }}-${{ matrix.runner }}-${{ github.sha }}
+          overwrite: ${{ github.run_attempt > 1 }}
           path: |
             build/control-io/
             build/pyao-client-*.zip
@@ -193,7 +201,7 @@ jobs:
           retention-days: 7
 
   web-browser:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_packages
+    if: github.event_name == 'workflow_dispatch' && (inputs.build_packages || inputs.test_gameplay == 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -218,7 +226,7 @@ jobs:
           python3 tools/export-portable.py export --platform web --godot "$GODOT_BIN" --output build/web-candidate
       - name: Chromium fijado con las dependencias del navegador
         run: uv run --project build/server-under-test --with playwright==1.64.0 python -m playwright install --with-deps chromium
-      - name: Login WSS, recursos, controles, recarga y almacenamiento bloqueado
+      - name: Dos clientes WSS, chat, música, cambio de mapa y reconexión
         run: |
           uv run --project build/server-under-test --with playwright==1.64.0 python tools/smoke-web.py --candidate build/web-candidate --server build/server-under-test --output build/web-verification
           python3 tools/export-portable.py seal --output build/web-candidate --evidence build/web-verification/web-proof.json
@@ -226,6 +234,7 @@ jobs:
         if: always()
         with:
           name: web-${{ github.sha }}
+          overwrite: ${{ github.run_attempt > 1 }}
           path: |
             build/pyao-client-*.zip
             build/pyao-client-*.json
@@ -323,13 +332,17 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pyao-client-linux-${{ github.event.pull_request.head.sha || github.sha }}
+          overwrite: ${{ github.run_attempt > 1 }}
           path: build/
           if-no-files-found: warn
           retention-days: 7
 
   package-snap:
-    needs: [import-and-export, portable-native, web-browser]
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # La entrega exige además los cinco portables y todas las mecánicas.
+    # El empaquetado no necesita esperar una máquina Mac o Windows.
+    needs: [import-and-export, web-browser]
+    if: github.event_name == 'workflow_dispatch' && inputs.build_packages
+    name: package-snap (${{ matrix.arch }}, ${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -397,6 +410,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pyao-client-snap-${{ matrix.arch }}-${{ github.event.pull_request.head.sha || github.sha }}
+          overwrite: ${{ github.run_attempt > 1 }}
           path: |
             pyao-client_*_${{ matrix.arch }}.snap
             build/snap-build.log
@@ -408,7 +422,7 @@ jobs:
 
   integration-world:
     needs: package-snap
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.build_packages
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

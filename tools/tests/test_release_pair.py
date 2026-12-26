@@ -11,6 +11,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
+from github_release import REQUIRED_JOBS
+
+
 spec = importlib.util.spec_from_file_location(
     "release_pair", Path(__file__).parents[1] / "release-pair.py"
 )
@@ -350,6 +353,43 @@ class PairReleaseTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.prepare()
         self.assertFalse(self.store.events)
+
+    def test_client_jobs_block_snap_upload_until_every_native_runner_has_passed(self):
+        source = self.manifest["sources"]["pyao-client"]
+        repository, commit = source["repository"], source["commit"]
+        record = {
+            "id": 3, "head_sha": commit, "run_attempt": 2, "name": "Cliente Linux",
+            "path": ".github/workflows/client-linux.yml", "event": "workflow_dispatch",
+            "status": "completed", "conclusion": "success",
+            "head_repository": {"full_name": repository}, "repository": {"full_name": repository},
+        }
+        jobs = [
+            {"id": n, "name": name, "run_id": 3, "head_sha": commit, "run_attempt": 1,
+             "status": "completed", "conclusion": "success"}
+            for n, name in enumerate(sorted(REQUIRED_JOBS), 1)
+        ]
+        mac = next(job for job in jobs if job["name"] == "portable-native (macos, macos-15)")
+        retry = dict(mac, id=99, run_attempt=2, status="queued", conclusion=None)
+        pages = [{"jobs": page, "total_count": len(jobs) + 1} for page in (jobs, [retry])]
+        model_ci = self.store.ci
+
+        def ci(repo, run):
+            return release.Store().ci(repo, run) if repo == repository else model_ci(repo, run)
+
+        with (
+            patch.object(self.store, "ci", side_effect=ci),
+            patch.object(release, "command", side_effect=[json.dumps(record), json.dumps(pages)]) as api,
+            self.assertRaisesRegex(ValueError, "macos-15"),
+        ):
+            self.prepare()
+        self.assertFalse(self.store.events)
+        self.assertEqual(api.call_args.args[0], [
+            "gh", "api", "--paginate", "--slurp",
+            f"repos/{repository}/actions/runs/3/jobs?filter=all&per_page=100",
+        ])
+        retry.update(status="completed", conclusion="success")
+        with patch.object(release, "command", side_effect=[json.dumps(record), json.dumps(pages)]):
+            self.assertEqual(release.Store().ci(repository, 3), model_ci(repository, 3))
 
     def test_failed_review_leaves_entire_previous_pair(self):
         baseline = self.store.channels("latest/edge")

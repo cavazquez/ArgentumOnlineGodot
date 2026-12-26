@@ -22,7 +22,8 @@ class PortableExportTest(unittest.TestCase):
             script.write_text("from pathlib import Path\np=Path(__file__).with_suffix('.count')\nn=int(p.read_text()) if p.exists() else 0\np.write_text(str(n+1))\nprint(" + repr(messages) + "[min(n," + str(len(messages) - 1) + ")])\n")
             command = [sys.executable, str(script)]
             if fail:
-                with self.assertRaises(subprocess.CalledProcessError): module.run_export(command, output)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    module.run_export(command, output)
             else:
                 module.run_export(command, output)
                 self.assertNotIn("ERROR:", (output / "export.log").read_text())
@@ -45,6 +46,8 @@ class PortableExportTest(unittest.TestCase):
         manifest.write_text(json.dumps(record))
         proof = {"passed": True, "client_commit": record["commit"], "server_commit": "b" * 40, "platform": target, "candidate_manifest_sha256": module.digest(manifest), "native_machine": "x86_64"}
         proof.update(dict.fromkeys(("rendering", "audio", "input", "login", "preferences", "outside_checkout"), True))
+        if target == "web":
+            proof.update(simultaneous_wss_sessions=2, wss=True, music=True, cross_chat=True, reconnect=True, map_change=True)
         evidence = output.parent / (target + "-proof.json")
         evidence.write_text(json.dumps(proof))
         return evidence
@@ -55,7 +58,34 @@ class PortableExportTest(unittest.TestCase):
             evidence = self.candidate(output, "web")
             archive = module.seal(output, evidence)
             self.assertTrue(archive.is_file())
-            self.assertEqual(json.loads(archive.with_suffix(".json").read_text())["server_commit"], "b" * 40)
+            sealed = json.loads(archive.with_suffix(".json").read_text())
+            self.assertEqual(sealed["server_commit"], "b" * 40)
+            self.assertNotIn("native_machine", sealed)
+
+    def test_web_requires_two_sessions_and_all_multiplayer_probes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "web"
+            evidence = self.candidate(output, "web")
+            original = json.loads(evidence.read_text())
+            for key in ("simultaneous_wss_sessions", "wss", "music", "cross_chat", "reconnect", "map_change"):
+                with self.subTest(missing=key):
+                    evidence.write_text(json.dumps({**original, key: 1 if key == "simultaneous_wss_sessions" else False}))
+                    with self.assertRaises(ValueError):
+                        module.seal(output, evidence)
+                    self.assertFalse(list(output.parent.glob("*.zip")))
+
+    def test_each_native_package_records_the_machine_that_tested_it(self):
+        for target, machine in (("macos", "arm64"), ("macos", "x86_64"), ("windows", "AMD64"),
+                                ("linux", "x86_64"), ("linux-arm64", "aarch64")):
+            with self.subTest(target=target, machine=machine), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / target
+                evidence = self.candidate(output, target)
+                proof = dict(json.loads(evidence.read_text()), desktop=True, native_machine=machine)
+                evidence.write_text(json.dumps(proof))
+                archive = module.seal(output, evidence)
+                self.assertEqual(json.loads(archive.with_suffix(".json").read_text())["native_machine"], machine)
+                if target == "macos":
+                    self.assertTrue(archive.name.endswith(f"macos-{machine}.zip"))
 
     def test_native_packages_require_desktop_acceptance(self):
         with tempfile.TemporaryDirectory() as temporary:

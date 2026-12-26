@@ -105,7 +105,12 @@ def seal(output, evidence):
     if proof.get("candidate_manifest_sha256") != digest(output / "candidate-manifest.json"):
         raise ValueError("La prueba no referencia este manifiesto exacto")
     checks = ("rendering", "audio", "input", "login", "preferences", "outside_checkout")
-    if record["platform"] != "web": checks += ("desktop",)
+    if record["platform"] == "web":
+        if proof.get("simultaneous_wss_sessions") != 2:
+            raise ValueError("Falta la pareja de sesiones WSS simultáneas")
+        checks += ("wss", "music", "cross_chat", "reconnect", "map_change")
+    else:
+        checks += ("desktop",)
     for check in checks:
         if proof.get(check) is not True:
             raise ValueError("Falta verificación nativa: " + check)
@@ -113,6 +118,8 @@ def seal(output, evidence):
     name = f"pyao-client-{record['version']}-{suffix}"
     archive = Path(shutil.make_archive(str(output.parent / name), "zip", output))
     manifest = {**record, "verified": True, "evidence_sha256": digest(evidence), "server_commit": proof["server_commit"], "archive": archive.name, "sha256": digest(archive)}
+    if record["platform"] != "web":
+        manifest["native_machine"] = proof["native_machine"]
     (archive.parent / (name + ".json")).write_text(json.dumps(manifest, indent=2) + "\n")
     return archive
 
@@ -127,8 +134,10 @@ if __name__ == "__main__":
     parser.add_argument("--evidence", type=Path)
     args = parser.parse_args()
     if args.action == "export":
-        if not args.platform or not args.godot: parser.error("export requiere --platform y --godot")
+        if not args.platform or not args.godot:
+            parser.error("export requiere --platform y --godot")
         export(args.platform, args.output.resolve(), args.godot.resolve(), args.reuse_linux)
     else:
-        if not args.evidence: parser.error("seal requiere --evidence")
+        if not args.evidence:
+            parser.error("seal requiere --evidence")
         print(seal(args.output.resolve(), args.evidence.resolve()))
