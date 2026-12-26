@@ -73,6 +73,8 @@ func reload_preferences() -> void:
 	useCustomCursor = false
 	chromaticMode = 0
 	musicVolume = 0.65
+	effectsVolume = 1.0
+	interfaceVolume = 1.0
 	animateDialogs = true
 	highContrast = false
 	rainIntensity = 1.0
@@ -102,6 +104,8 @@ func reload_preferences() -> void:
 		showFPS = bool(cfg.get_value("ui", "show_fps", false))
 		effectsMode = int(cfg.get_value("ui", "effects", 2))
 		musicVolume = float(cfg.get_value("audio", "music_volume", 0.65))
+		effectsVolume = float(cfg.get_value("audio", "effects_volume", 1.0))
+		interfaceVolume = float(cfg.get_value("audio", "interface_volume", 1.0))
 		animateDialogs = bool(cfg.get_value("ui", "animate_dialogs", true))
 		highContrast = bool(cfg.get_value("ui", "high_contrast", false))
 		rainIntensity = float(cfg.get_value("ui", "rain_intensity", 1.0))
@@ -137,6 +141,14 @@ var musicVolume := 0.65:
 	set(value):
 		musicVolume = clampf(value, 0.0, 1.0)
 		preferences_changed.emit()
+var effectsVolume := 1.0:
+	set(value):
+		effectsVolume = clampf(value, 0.0, 1.0)
+		preferences_changed.emit()
+var interfaceVolume := 1.0:
+	set(value):
+		interfaceVolume = clampf(value, 0.0, 1.0)
+		preferences_changed.emit()
 
 func save_preferences() -> Error:
 	var cfg := ConfigFile.new()
@@ -158,6 +170,8 @@ func save_preferences() -> Error:
 	cfg.set_value("ui", "chromatic_mode", chromaticMode)
 	cfg.set_value("audio", "volume_db", AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Master")))
 	cfg.set_value("audio", "music_volume", musicVolume)
+	cfg.set_value("audio", "effects_volume", effectsVolume)
+	cfg.set_value("audio", "interface_volume", interfaceVolume)
 	if OS.has_feature("web"): return WebPreferences.save_config(cfg, "user://options.cfg")
 	var error := cfg.save("user://options.cfg.tmp")
 	if error != OK: return error

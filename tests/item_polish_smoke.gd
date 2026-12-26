@@ -8,6 +8,42 @@ func check(ok: bool, message: String) -> void:
 		failures += 1
 		push_error("ITEM_POLISH: " + message)
 
+func _check_mixer() -> void:
+	AudioManager.StopAll()
+	for bus in [&"music", &"sfx", &"ui"]:
+		var index := AudioServer.get_bus_index(bus)
+		check(index > 0 and AudioServer.get_bus_send(index) == &"Master", "Falta el canal " + str(bus))
+	AudioManager.PlayIntroduction()
+	AudioManager.PlayAudio(25)
+	AudioManager.PlayClick()
+	AudioManager.PlayClick()
+	check(AudioManager._music.bus == &"music" and AudioManager._music.volume_db == 0.0, "Música fuera del canal o atenuada dos veces")
+	check(AudioManager._active[25].bus == &"sfx", "Efectos fuera del canal")
+	check(AudioManager._active[&"click"].bus == &"ui" and AudioManager.get_child_count() == 3, "Clic duplicado o fuera de interfaz")
+	var weather := WorldPresentation.new()
+	add_child(weather)
+	check(weather._audio.bus == &"sfx", "Lluvia fuera del canal")
+	weather.free()
+	var options: OptionsWindow = load("res://ui/hub/options_window.tscn").instantiate()
+	add_child(options)
+	var saved := [Global.effectsVolume, Global.interfaceVolume, Global.musicVolume]
+	var master := AudioServer.get_bus_volume_db(0)
+	var fields := ["effectsVolume", "interfaceVolume", "musicVolume"]
+	var names := ["sfx", "ui", "music"]
+	for k in fields.size():
+		var slider := options.find_child(fields[k], true, false) as HSlider
+		slider.value = 0.0
+		for n in names.size():
+			check(AudioServer.is_bus_mute(AudioServer.get_bus_index(names[n])) == (n == k), "Silencio de " + names[k] + " alteró " + names[n])
+		slider.value = 0.35
+		check(is_equal_approx(AudioServer.get_bus_volume_db(AudioServer.get_bus_index(names[k])), linear_to_db(0.35)), "Volumen incorrecto " + names[k])
+	check(AudioServer.get_bus_volume_db(0) == master, "El volumen individual modificó el general")
+	for k in fields.size():
+		Global.set(fields[k], saved[k])
+	options.free()
+	AudioManager.StopAll()
+	await get_tree().process_frame
+
 func _ready() -> void:
 	await get_tree().process_frame
 	check(GameAssets.loaded, "Recursos obligatorios sin cargar")
@@ -51,6 +87,7 @@ func _ready() -> void:
 	AudioManager.BeginGame()
 	check(AudioManager._track == 0, "La introducción continúa al entrar sin música de mapa")
 	login.free()
+	await _check_mixer()
 	await _equipment_slots()
 	var state := {"id": "a".repeat(32), "item": 2, "version": 1, "created": 100, "expires": 200, "uses": 9, "max_uses": 10, "condition": 1000, "factor": 5500, "broken": false, "base": {"MinHit": 10}, "effective": {"MinHit": 6}}
 	var text := ItemCondition.describe(state)

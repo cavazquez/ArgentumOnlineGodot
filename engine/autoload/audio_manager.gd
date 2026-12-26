@@ -8,6 +8,10 @@ var _shutdown := false
 var _pending_track := 0
 var _web_unlocked := false
 const INTRO_TRACK := 1
+const MUSIC_BUS := &"music"
+const SFX_BUS := &"sfx"
+const UI_BUS := &"ui"
+const CLICK := preload("res://Assets/Sfx/click.wav")
 
 func Shutdown() -> void:
 	_shutdown = true
@@ -29,7 +33,8 @@ func TrackPlayback(playback: AudioStreamPlayback) -> void:
 
 
 func _ready() -> void:
-	Global.preferences_changed.connect(_update_music_volume)
+	Global.preferences_changed.connect(_apply_volumes)
+	_apply_volumes()
 	# ClientInterface se registra después de AudioManager entre los autoloads.
 	_connect_session_cleanup.call_deferred()
 
@@ -65,21 +70,25 @@ func _forget_finished_playbacks() -> void:
 			_playbacks.remove_at(index)
 
 func PlayAudio(waveId:int, prevent_overlap: bool = false) -> void:
-	if prevent_overlap and is_instance_valid(_active.get(waveId)) and _active[waveId].playing: return
-	if get_child_count() >= 32: return
-	_forget_finished_playbacks()
 	if !ResourceLoader.exists("res://Assets/Sfx/%d.wav" % waveId):
 		push_warning("AudioManager: Audio resource not found: %d" % waveId)
 		return
-		
+	_play_sound(waveId, load("res://Assets/Sfx/%d.wav" % waveId), SFX_BUS, prevent_overlap)
+
+func PlayClick() -> void:
+	_play_sound(&"click", CLICK, UI_BUS, true)
+
+func _play_sound(id: Variant, stream: AudioStream, bus: StringName, prevent_overlap: bool) -> void:
+	if _shutdown or get_child_count() >= 32: return
+	if prevent_overlap and is_instance_valid(_active.get(id)) and _active[id].playing: return
+	_forget_finished_playbacks()
 	var audioStreamPlayer = AudioStreamPlayer.new()
+	audioStreamPlayer.stream = stream
+	audioStreamPlayer.bus = bus
 	add_child(audioStreamPlayer)
-	
-	audioStreamPlayer.stream = load("res://Assets/Sfx/%d.wav" % waveId)
-	audioStreamPlayer.bus = "sfx"
-	_active[waveId] = audioStreamPlayer
+	_active[id] = audioStreamPlayer
 	audioStreamPlayer.finished.connect(func():
-		if _active.get(waveId) == audioStreamPlayer: _active.erase(waveId)
+		if _active.get(id) == audioStreamPlayer: _active.erase(id)
 		audioStreamPlayer.queue_free())
 	audioStreamPlayer.play()
 	var playback: AudioStreamPlayback = audioStreamPlayer.get_stream_playback()
@@ -107,13 +116,19 @@ func PlayMusic(track: int) -> void:
 	stream.loop = true
 	_music = AudioStreamPlayer.new()
 	_music.stream = stream
+	_music.bus = MUSIC_BUS
 	add_child(_music)
 	_track = track
-	_update_music_volume()
 	_music.play()
 	var playback := _music.get_stream_playback()
 	if playback != null: _playbacks.append(weakref(playback))
 
-func _update_music_volume() -> void:
-	if is_instance_valid(_music):
-		_music.volume_db = linear_to_db(Global.musicVolume) if Global.musicVolume > 0 else -80.0
+func _apply_volumes() -> void:
+	_set_volume(MUSIC_BUS, Global.musicVolume)
+	_set_volume(SFX_BUS, Global.effectsVolume)
+	_set_volume(UI_BUS, Global.interfaceVolume)
+
+func _set_volume(bus: StringName, volume: float) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	AudioServer.set_bus_mute(index, volume <= 0.0)
+	AudioServer.set_bus_volume_db(index, linear_to_db(volume) if volume > 0.0 else -80.0)

@@ -21,6 +21,7 @@ func _ready() -> void:
 	title = "Opciones"
 	
 	get_ok_button().text = "Guardar"
+	get_ok_button().pressed.connect(AudioManager.PlayClick)
 	
 	var bus = AudioServer.get_bus_index("Master")
 	sliderVolume.value = db_to_linear(AudioServer.get_bus_volume_db(bus))
@@ -115,19 +116,11 @@ func _add_extended_options() -> void:
 	effects.selected = Global.effectsMode
 	effects.item_selected.connect(func(value): Global.effectsMode = value)
 	_content.add_child(effects)
-	var music_label := Label.new()
-	music_label.text = "Volumen de música"
-	_content.add_child(music_label)
-	var music := HSlider.new()
-	music.min_value = 0
-	music.max_value = 1
-	music.step = 0.05
-	music.value = Global.musicVolume
-	music.tooltip_text = "Volumen de música"
-	music.value_changed.connect(func(value): Global.musicVolume = value)
-	_content.add_child(music)
-	_visual_slider("Intensidad de lluvia", "rainIntensity")
-	_visual_slider("Niebla periférica", "peripheralFog")
+	_preference_slider("Volumen de música", "musicVolume", 0.05)
+	_preference_slider("Volumen de efectos", "effectsVolume", 0.05)
+	_preference_slider("Volumen de interfaz", "interfaceVolume", 0.05)
+	_preference_slider("Intensidad de lluvia", "rainIntensity")
+	_preference_slider("Niebla periférica", "peripheralFog")
 	var controls := Button.new()
 	controls.text = "Configurar controles"
 	controls.pressed.connect(func():
@@ -163,7 +156,7 @@ func _update_ping(value: String) -> void:
 	if is_instance_valid(_ping_label): _ping_label.text = value
 
 
-func _visual_slider(caption: String, property: String) -> void:
+func _preference_slider(caption: String, property: String, step: float = 0.1) -> void:
 	var row := HBoxContainer.new()
 	_content.add_child(row)
 	var name := Label.new()
@@ -172,8 +165,11 @@ func _visual_slider(caption: String, property: String) -> void:
 	var slider := HSlider.new()
 	slider.min_value = 0.0
 	slider.max_value = 1.0
-	slider.step = 0.1
+	slider.name = property
+	slider.tooltip_text = caption
+	slider.step = step
 	slider.custom_minimum_size.x = 150
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.value = Global.get(property)
 	slider.value_changed.connect(func(value): Global.set(property, value))
 	row.add_child(slider)
