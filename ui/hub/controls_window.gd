@@ -66,6 +66,9 @@ func _refresh() -> void:
 func _input(event: InputEvent) -> void:
 	if not InputBindings.capturing: return
 	get_viewport().set_input_as_handled()
+	if event.is_action_pressed("ui_toggle_fullscreen", true):
+		_message.text = "Atajo de pantalla completa. Elegí otro control."
+		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_cancel()
 		return

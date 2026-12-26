@@ -36,7 +36,7 @@ uv build --wheel --out-dir /tmp/pyao-mechanics-wheel
 uv run --locked python ../ArgentumOnlineGodot/tools/integration-world.py \
   --scenario skills --server-project . \
   --wheel /tmp/pyao-mechanics-wheel/pyao_server-1.0.0rc1-py3-none-any.whl \
-  --godot /ruta/Godot_v4.7.2-stable_linux.x86_64 \
+  --godot /ruta/Godot_v4.8-stable_linux.x86_64 \
   --output /tmp/pyao-skills-proof --seconds 30
 ```
 

@@ -122,6 +122,10 @@ Talk={
 ]
 }
 
+[input_devices]
+
+joypads/ignore_joypad_on_unfocused_application=true
+
 [rendering]
 
 gl_compatibility/driver.windows="opengl3_angle"
