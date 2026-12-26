@@ -41,7 +41,19 @@ func _ready() -> void:
 	bank.SetProtocolSlot(1, ItemStack.new(2, false, item))
 	panel.SetBankInventory(bank)
 	panel.SetPlayerInventory(Inventory.new(30))
+	item.name = "Armadura de Gran Sacerdotisa Imperial (H/E/EO-M)"
+	panel._UpdateInfo(item)
+	panel._SetStat(panel.DEFENCE_ICON, "10/15", "Defensa")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var label := panel._infoLabel
+	check(label.text.replace("\n", " ") == item.name and label.get_visible_line_count() == 2 and label.get_line_count() == 2, "La armadura 520 queda cortada")
+	check(not label.get_rect().intersects(panel._statRow.get_rect()) and panel._statRow.get_rect().end.y <= 55, "La armadura 520 tapa la defensa")
 	item.name = "Daga"
+	panel._UpdateInfo(item)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(label.get_line_count() == 1 and label.get_rendered_font_size() == 12, "No recupera la fuente al elegir la daga")
 	item.type = Enums.eOBJType.eOBJType_otWeapon
 	item.minHit = 1
 	item.maxHit = 2

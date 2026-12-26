@@ -86,15 +86,24 @@ func _UpdateStackInfo(stack: ItemStack) -> void:
 			_statLabel.text = "%d/%d" % [stats[pair[0]], stats[pair[1]]]
 			_statRow.tooltip_text = "%s: %s" % [_statRow.tooltip_text.get_slice(":", 0), _statLabel.text]
 
+func _set_item_name(value: String) -> void:
+	var font := _infoLabel.get_theme_font("font")
+	var normal := _infoLabel.get_theme_font_size("font_size")
+	var available := (_infoLabel.get_parent() as Control).size.x
+	var wrap := font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, _infoLabel.minimum_font_size).x > available
+	_infoLabel.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	_infoLabel.custom_minimum_size.y = 2 * font.get_height(11) + 3 if wrap else font.get_height(normal)
+	_infoLabel.text = value.replace(" (", "\n(") if wrap else value
+
 func _UpdateInfo(item:Item) -> void:
 	_statRow.hide()
 	_statIcon.texture = null
 	_statLabel.text = ""
 	_statRow.tooltip_text = ""
 	if item == null or item.index < 1:
-		_infoLabel.text = "Seleccioná un objeto"
+		_set_item_name("Seleccioná un objeto")
 		return
-	_infoLabel.text = item.name
+	_set_item_name(item.name)
 	if item.IsWeapon():
 		_SetStat(DAMAGE_ICON, "%d/%d" % [item.minHit, item.maxHit], "Daño")
 	elif item.type == Enums.eOBJType.eOBJType_otAnillo and item.maxDef > 0:
