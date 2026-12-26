@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 from r10_world import R10World, prepare_fixture
-from spell_evidence import check_effects
+from spell_evidence import check_effects, visual_failures
 from src.runtime_paths import data_dir
 
 HERE = Path(__file__).resolve().parent
@@ -383,28 +383,9 @@ class MechanicsWorld(R10World):
                 or "ERROR" in row["server_log_delta"]
             ):
                 failures.append(f"{sid}: error de servidor")
-            if row["cast_confirmed"] and row["expected_fx"]:
-                actors = (
-                    {int(pet["char_index"]) for pet in row["pets"]}
-                    if (spell.get("invokes") or spell.get("warps_pet"))
-                    else {row["target_actor"]}
-                )
-                for label in ("caster", "peer"):
-                    packets = row[label + "_fx_packets"]
-                    frames = row[label + "_frames"]
-                    if not any(
-                        p["fx"] == row["expected_fx"] and p["char_index"] in actors
-                        for p in packets
-                    ):
-                        failures.append(f"{sid}: FX/actor ausente en {label}")
-                    if not any(
-                        f["fx"] == row["expected_fx"]
-                        and f["char_index"] in actors
-                        and f["visible"]
-                        and f["playing"]
-                        for f in frames
-                    ):
-                        failures.append(f"{sid}: animación ausente en {label}")
+            failures.extend(
+                f"{sid}: {failure}" for failure in visual_failures(row, spell)
+            )
             wave = int(spell.get("wav", 0))
             if row["cast_confirmed"] and wave:
                 for label in ("caster", "peer"):

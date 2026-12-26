@@ -16,6 +16,7 @@ import secrets
 
 from r10_world import R10World
 from full_evidence import acceptance
+from spell_evidence import visual_inventory
 from skills_world import (
     MechanicsWorld as SkillsWorld,
     prepare_fixture as skills_fixture,
@@ -259,6 +260,7 @@ class FullWorld(SkillsWorld):
                 self.view(i, lambda v: "StatsWindow" not in v.get("modals", []),
                           "estadísticas cerradas antes del catálogo de hechizos")
             self.initial_points = int(self.skill_state(store).get("points", 0))
+            directions = {}
             for reverse, label in [(False, "a-to-b"), (True, "b-to-a")]:
                 if reverse:
                     self._reverse = True
@@ -268,6 +270,7 @@ class FullWorld(SkillsWorld):
                 records = json.loads((self.output / "spells.json").read_text())
                 if len(records) != len(SPELLS):
                     raise RuntimeError("Catálogo de hechizos incompleto en " + label)
+                directions[label] = records
                 evidence = self.output / ("spells-" + label)
                 evidence.mkdir(exist_ok=True)
                 for source in self.output.iterdir():
@@ -298,6 +301,9 @@ class FullWorld(SkillsWorld):
                     self._reverse = False
                     self.ids = {1: self.ids[2], 2: self.ids[1]}
                     self.names = list(reversed(self.names))
+            (self.output / "spells-effects.json").write_text(
+                json.dumps(visual_inventory(directions, SPELLS), ensure_ascii=False, indent=2) + "\n"
+            )
             self.base = {1: (2, x + 4, y), 2: (2, x + 4, y + 2)}
             self.reset(store)
             saved = {

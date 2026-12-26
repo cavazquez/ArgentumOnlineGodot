@@ -11,6 +11,53 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+class VisualInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.catalog = [
+            {"id": 1, "name": "Visible", "min_skill": 5, "fx_grh": 2},
+            {"id": 2, "name": "Sin gráfico", "min_skill": 20},
+            {"id": 3, "name": "Restringido", "min_skill": 120},
+        ]
+        self.directions = {}
+        for direction in ("a-to-b", "b-to-a"):
+            cast = {"id": 1, "target_actor": 8, "cast_confirmed": True, "expected_fx": 2}
+            for role in ("caster", "peer"):
+                event = {"fx": 2, "char_index": 8}
+                cast[role + "_fx_packets"] = [event]
+                cast[role + "_frames"] = [dict(event, visible=True, playing=True)]
+            self.directions[direction] = [
+                cast,
+                {"id": 2, "cast_confirmed": True, "expected_fx": 0},
+                {"id": 3, "cast_confirmed": False, "expected_fx": 0},
+            ]
+
+    def test_separates_missing_art_from_restrictions(self):
+        for row in module.visual_inventory(self.directions, self.catalog).values():
+            self.assertEqual(row["counts"], dict(visible_on_both=1, without_fx=1, restricted=1))
+            self.assertEqual(row["without_fx"][0]["id"], 2)
+
+    def test_missing_or_wrong_frame_in_either_client_fails(self):
+        for direction, rows in self.directions.items():
+            for role in ("caster", "peer"):
+                frames = rows[0][role + "_frames"]
+                frame = frames.pop()
+                with self.assertRaisesRegex(ValueError, direction + ".*" + role):
+                    module.visual_inventory(self.directions, self.catalog)
+                frames.append(dict(frame, char_index=9))
+                with self.assertRaisesRegex(ValueError, direction + ".*" + role):
+                    module.visual_inventory(self.directions, self.catalog)
+                frames[0] = frame
+
+    def test_false_success_and_repeated_id_fail(self):
+        rows = self.directions["b-to-a"]
+        rows[-1]["cast_confirmed"] = True
+        with self.assertRaisesRegex(ValueError, "lanzamiento"):
+            module.visual_inventory(self.directions, self.catalog)
+        rows[-1] = rows[0]
+        with self.assertRaisesRegex(ValueError, "repetido"):
+            module.visual_inventory(self.directions, self.catalog)
+
+
 class SpellEffectEvidenceTests(unittest.TestCase):
     def row(self):
         return {

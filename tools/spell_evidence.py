@@ -1,6 +1,54 @@
 """Aserciones de efectos sobre snapshots independientes de los servicios de juego."""
 
 
+def visual_failures(row, spell):
+    """Comprueba el paquete y el cuadro sobre el personaje o mascota que corresponde."""
+    if not row["cast_confirmed"] or not row["expected_fx"]:
+        return []
+    actors = (
+        {int(pet["char_index"]) for pet in row["pets"]}
+        if spell.get("invokes") or spell.get("warps_pet")
+        else {row["target_actor"]}
+    )
+
+    def matches(event):
+        return event["fx"] == row["expected_fx"] and event["char_index"] in actors
+
+    failures = []
+    for label in ("caster", "peer"):
+        if not any(matches(p) for p in row[label + "_fx_packets"]):
+            failures.append(f"FX/actor ausente en {label}")
+        if not any(
+            matches(f) and f["visible"] and f["playing"] for f in row[label + "_frames"]
+        ):
+            failures.append(f"animación ausente en {label}")
+    return failures
+
+
+def visual_inventory(directions, spells):
+    """Separa hechizos confirmados sin gráfico, visibles y de habilidad insuficiente."""
+    catalog = {s["id"]: s for s in spells}
+    result = {}
+    for label in ("a-to-b", "b-to-a"):
+        rows = directions.get(label, [])
+        if not catalog or len(rows) != len(catalog) or {r["id"] for r in rows} != catalog.keys():
+            raise ValueError(f"Catálogo incompleto o repetido en {label}")
+        groups = {"restricted": [], "without_fx": [], "visible_on_both": []}
+        for row in rows:
+            spell = catalog[row["id"]]
+            entry = {"id": spell["id"], "name": spell["name"], "fx": int(spell.get("fx_grh", 0))}
+            restricted = spell["min_skill"] > 100
+            if row["cast_confirmed"] is not (not restricted) or row["expected_fx"] != entry["fx"]:
+                raise ValueError(f'{label} {entry["id"]}: lanzamiento o gráfico inesperado')
+            errors = visual_failures(row, spell)
+            if errors:
+                raise ValueError(f'{label} {entry["id"]}: {", ".join(errors)}')
+            kind = "restricted" if restricted else ("visible_on_both" if entry["fx"] else "without_fx")
+            groups[kind].append(entry)
+        result[label] = {"counts": {k: len(v) for k, v in groups.items()}, **groups}
+    return result
+
+
 def player(row, section, index):
     values = row.get(section, {})
     return values.get(index, values.get(str(index), {}))
