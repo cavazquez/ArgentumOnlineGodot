@@ -145,6 +145,7 @@ class PairReleaseTests(unittest.TestCase):
         commits = {"server_commit": "a" * 40, "client_commit": "b" * 40}
         r10 = {
             **commits,
+            "scenario": "full",
             "release_version": "1.0.0rc1",
             "clients": 2,
             "live_tls_sessions_drained": 2,
@@ -192,7 +193,18 @@ class PairReleaseTests(unittest.TestCase):
             self.manifest["evidence"][key] = self.evidence(key, value)
         records = []
         for scenario in sorted(release.CAMPAIGN_SCENARIOS):
-            evidence = self.manifest["evidence"]["r10"] if scenario == "full" else self.evidence(scenario, {**commits, "release_version": "1.0.0rc1", "regression_passed": True, "native_export": True, "installed_wheel": True, "tls": True})
+            evidence = self.manifest["evidence"]["r10"] if scenario == "full" else self.evidence(
+                scenario,
+                {
+                    **commits,
+                    "scenario": scenario,
+                    "release_version": "1.0.0rc1",
+                    "regression_passed": True,
+                    "native_export": True,
+                    "installed_wheel": True,
+                    "tls": True,
+                },
+            )
             records.append({"scenario": scenario, "proof": evidence["file"], "sha256": evidence["sha256"]})
         self.manifest["evidence"]["campaign"] = self.evidence("campaign", {"passed": True, "sources": {"server": "a" * 40, "client": "b" * 40}, "records": records})
         self.path = self.root / "pair.json"
@@ -252,6 +264,37 @@ class PairReleaseTests(unittest.TestCase):
         value["records"].pop()
         self.manifest["evidence"]["campaign"] = self.evidence("campaign", value)
         with self.assertRaisesRegex(RuntimeError, "Campaña incompleta"):
+            self.prepare()
+        self.assertFalse(self.store.events)
+
+    def test_same_proof_copied_to_every_scenario_never_uploads(self):
+        campaign = release.read(Path(self.manifest["evidence"]["campaign"]["file"]))
+        full = release.read(Path(self.manifest["evidence"]["r10"]["file"]))
+        for row in campaign["records"]:
+            copy = self.evidence("copy-" + row["scenario"], full)
+            row.update(proof=copy["file"], sha256=copy["sha256"])
+        self.manifest["evidence"]["campaign"] = self.evidence("campaign", campaign)
+        with self.assertRaisesRegex(RuntimeError, "reutiliza un resultado"):
+            self.prepare()
+        self.assertFalse(self.store.events)
+
+    def test_swapped_proofs_never_upload(self):
+        campaign = release.read(Path(self.manifest["evidence"]["campaign"]["file"]))
+        first, second = campaign["records"][:2]
+        first["scenario"], second["scenario"] = second["scenario"], first["scenario"]
+        self.manifest["evidence"]["campaign"] = self.evidence("campaign", campaign)
+        with self.assertRaisesRegex(RuntimeError, "otro escenario"):
+            self.prepare()
+        self.assertFalse(self.store.events)
+
+    def test_proof_without_scenario_never_uploads(self):
+        campaign = release.read(Path(self.manifest["evidence"]["campaign"]["file"]))
+        row = next(r for r in campaign["records"] if r["scenario"] == "potions")
+        result = release.read(Path(row["proof"]))
+        del result["scenario"]
+        row["sha256"] = self.evidence("potions", result)["sha256"]
+        self.manifest["evidence"]["campaign"] = self.evidence("campaign", campaign)
+        with self.assertRaisesRegex(RuntimeError, "otro escenario"):
             self.prepare()
         self.assertFalse(self.store.events)
 

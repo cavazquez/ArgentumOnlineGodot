@@ -25,7 +25,22 @@ class NativeProfileTests(unittest.TestCase):
                 self.assertEqual(copied.read_bytes(), binary.read_bytes())
                 self.assertEqual((copied.parent / "client.pck").read_bytes(), b"same resources")
                 self.assertIn('custom_user_dir_name="PyAO-validation-', (copied.parent / "override.cfg").read_text())
+                self.assertNotIn("worker_pool", (copied.parent / "override.cfg").read_text())
             self.assertNotEqual((root / "native-client-1/override.cfg").read_text(), (root / "native-client-2/override.cfg").read_text())
+            self.assertEqual((source / "override.cfg").read_text(), PROFILE)
+
+    def test_windows_ci_limits_workers_only_in_the_test_copies(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            source = root / "candidate"
+            source.mkdir()
+            binary = source / "client.exe"
+            binary.write_bytes(b"same verified binary")
+            (source / "override.cfg").write_text(PROFILE)
+            for index in (1, 2):
+                copied = module.isolated_copy(binary, root, index, "win32", ci_renderer=True)
+                self.assertEqual(copied.read_bytes(), binary.read_bytes())
+                self.assertIn("[threading]\nworker_pool/max_threads=2", (copied.parent / "override.cfg").read_text())
             self.assertEqual((source / "override.cfg").read_text(), PROFILE)
 
     def test_mac_bundle_keeps_resources_and_sets_both_overrides(self):
