@@ -127,6 +127,9 @@ class SnapshotObservation:
             row["ok"] = True
         except Exception as error:
             row["error"] = type(error).__name__
+            if isinstance(error, ssl.SSLCertVerificationError):
+                row["verify_code"] = getattr(error, "verify_code", None)
+                row["verify_message"] = getattr(error, "verify_message", None)
         row["seconds"] = time.monotonic() - started
         return self.record(key, row)
 
