@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import time
 
+from github_release import check_run
 from r10_world import REQUIRED_SCENARIOS
 
 PACKAGES = {"pyao/amd64", "pyao/arm64", "pyao-client/amd64", "pyao-client/arm64"}
@@ -230,6 +231,18 @@ class Store:
         ]
 
     def ci(self, repository, run):
+        if repository == REPOSITORIES["pyao-client"][0]:
+            require(str(run).isdecimal(), "ID de ejecución del cliente inválido")
+            endpoint = f"repos/{repository}/actions/runs/{run}"
+            record = json.loads(command(["gh", "api", endpoint]))
+            pages = json.loads(command(["gh", "api", "--paginate", "--slurp", endpoint + "/jobs?filter=all&per_page=100"]))
+            check_run(record, pages, record["head_sha"], int(run), repository)
+            return {
+                "headSha": record["head_sha"],
+                "workflowName": record["name"],
+                "status": record["status"],
+                "conclusion": record["conclusion"],
+            }
         return json.loads(
             command(
                 [

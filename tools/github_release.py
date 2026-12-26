@@ -2,7 +2,6 @@
 
 import argparse
 import base64
-import fnmatch
 import hashlib
 import json
 import os
@@ -11,7 +10,28 @@ import re
 import shutil
 import subprocess
 import tomllib
-import zipfile
+
+
+NATIVE_RUNNERS = {
+    ("linux", "x86_64"): "ubuntu-24.04",
+    ("linux-arm64", "arm64"): "ubuntu-24.04-arm",
+    ("windows", "x86_64"): "windows-2025",
+    ("macos", "arm64"): "macos-15",
+    ("macos", "x86_64"): "macos-15-intel",
+}
+SNAP_RUNNERS = {"amd64": "ubuntu-24.04", "arm64": "ubuntu-24.04-arm"}
+MECHANICS = (
+    "storage-protocol", "lottery", "classic-chat", "skills", "spells",
+    "navigation", "duel", "potions", "expansion", "npc-policy", "economy", "npcs",
+    "lifetime-stats", "structure-profile", "visual-sync", "equipment",
+    "durable-items", "accessories", "npc-loot", "world-routes",
+)
+REQUIRED_JOBS = {
+    "quality", "native-config", "import-and-export", "web-browser", "integration-world",
+    *(f"portable-native ({target}, {runner})" for (target, _), runner in NATIVE_RUNNERS.items()),
+    *(f"package-snap ({arch}, {runner})" for arch, runner in SNAP_RUNNERS.items()),
+    *(f"mechanics-world ({scenario})" for scenario in MECHANICS),
+}
 
 
 def command(*args):
@@ -32,18 +52,36 @@ def version(text, role):
     return match[1]
 
 
-def check_run(record, jobs, commit, workflow, required):
+def check_run(record, pages, commit, run_id, repository):
+    """Evaluate only the latest result of each job within one dispatch, across all attempts."""
     if not (
-        record["head_sha"] == commit
-        and record["path"] == ".github/workflows/" + workflow
+        record["id"] == run_id
+        and record["head_sha"] == commit
+        and record["path"] == ".github/workflows/client-linux.yml"
         and record["event"] == "workflow_dispatch"
         and record["status"] == "completed"
         and record["conclusion"] == "success"
-        and record["head_repository"]["full_name"] == record["repository"]["full_name"]
+        and record["head_repository"]["full_name"] == record["repository"]["full_name"] == repository
     ):
         raise ValueError("CI run has another source, workflow, event or result")
-    successful = {job["name"] for job in jobs["jobs"] if job["conclusion"] == "success"}
-    missing = [pattern for pattern in required if not any(fnmatch.fnmatchcase(name, pattern) for name in successful)]
+    latest = {}
+    seen = set()
+    for page in pages:
+        for job in page["jobs"]:
+            name, attempt = job["name"], job["run_attempt"]
+            if job["run_id"] != run_id or job["head_sha"] != commit or not 1 <= attempt <= record["run_attempt"]:
+                raise ValueError("Job from another run, attempt or commit: " + name)
+            seen.add(job["id"])
+            order = (attempt, job["id"])
+            if name not in latest or order > latest[name][0]:
+                latest[name] = (order, job)
+    if not pages or any(page["total_count"] != len(seen) for page in pages):
+        raise ValueError("Incomplete job history")
+    successful = {
+        name for name, (_, job) in latest.items()
+        if job["status"] == "completed" and job["conclusion"] == "success"
+    }
+    missing = sorted(REQUIRED_JOBS - successful)
     if missing:
         raise ValueError("Missing successful required jobs: " + str(missing))
 
@@ -164,15 +202,25 @@ def prepare(incoming, output, product, commit, role, peer_commit):
             identity(portable, product, commit)
             if portable.get("server_commit") != server_commit:
                 raise ValueError("Portable tested against a different server commit: " + metadata.name)
+            target = portable["platform"]
+            machine = portable.get("native_machine", "").lower()
+            machine = {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
+            platform = (target, machine)
+            if platform not in NATIVE_RUNNERS and platform != ("web", ""):
+                raise ValueError("Unexpected portable platform or architecture: " + metadata.name)
+            suffix = f"macos-{machine}" if target == "macos" else target
+            expected = f"pyao-client-{product}-{suffix}"
+            if metadata.name != expected + ".json" or portable["archive"] != expected + ".zip":
+                raise ValueError("Portable filename and architecture differ: " + metadata.name)
             archive = metadata.parent / portable["archive"]
             if portable.get("verified") is not True or archive.name != portable["archive"] or not archive.is_file() or sha(archive) != portable.get("sha256"):
                 raise ValueError("Portable no verificado o alterado después del test nativo")
             if archive.name in portables or metadata.name in portables:
                 raise ValueError("Nombre portable repetido entre plataformas")
-            platforms.add(portable["platform"])
+            platforms.add(platform)
             portables[archive.name] = archive
             portables[metadata.name] = metadata
-        if platforms != {"linux", "linux-arm64", "windows", "macos", "web"}:
+        if platforms != set(NATIVE_RUNNERS) | {("web", "")}:
             raise ValueError("Faltan distribuciones verificadas de la entrega coordinada")
         output.mkdir(parents=True)
         for name, source in portables.items():
@@ -211,15 +259,15 @@ if __name__ == "__main__":
     parser.add_argument("--version")
     parser.add_argument("--run", type=Path)
     parser.add_argument("--jobs", type=Path)
-    parser.add_argument("--workflow")
-    parser.add_argument("--required", action="append", default=[])
+    parser.add_argument("--run-id", type=int)
+    parser.add_argument("--repository")
     parser.add_argument("--directory", type=Path, default=Path("build"))
     parser.add_argument("--output", type=Path, default=Path("release-dist"))
     args = parser.parse_args()
     if args.operation == "preflight":
         preflight(args.tag, args.role)
     elif args.operation == "check-run":
-        check_run(json.loads(args.run.read_text()), json.loads(args.jobs.read_text()), args.commit, args.workflow, args.required)
+        check_run(json.loads(args.run.read_text()), json.loads(args.jobs.read_text()), args.commit, args.run_id, args.repository)
     elif args.operation == "snapshot":
         snapshot(args.directory)
     else:

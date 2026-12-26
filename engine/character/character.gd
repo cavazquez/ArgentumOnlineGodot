@@ -4,6 +4,9 @@ class_name Character
 signal grid_position_changed(character: Character, previous: Vector2i)
 signal instance_id_changed(character: Character, previous: int)
 signal retiring(character: Character)
+signal name_layout_changed
+
+var name_extent := Vector2.ZERO
 
 const Speed = 120.0
 const OUTLINE_SHADER = preload("res://shaders/outline.gdshader")
@@ -45,6 +48,8 @@ var _dialog_length := 0
 var _spawn_fade: Tween
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_LOCAL_TRANSFORM_CHANGED:
+		name_layout_changed.emit()
 	if what == NOTIFICATION_PREDELETE:
 		retiring.emit(self)
 
@@ -56,7 +61,10 @@ func _ready() -> void:
 		_apply_outline_effect()
 
 func _physics_process(delta: float) -> void:
-	_ProcessAnimation()
+	# El cuadro de cada capa lo avanza AnimatedSprite2D. No reiniciar la
+	# marcha entre dos pasos consecutivos recibidos en el mismo ciclo.
+	if renderer.animation_dirty or renderer.walking != isMoving:
+		_ProcessAnimation()
 	_ProcessMovement(delta)
 	if _dialog_revealing:
 		_dialog_progress += delta * 35.0
@@ -127,6 +135,16 @@ func SetCharacterName(text:String) -> void:
 func _update_name_visibility() -> void:
 	if is_instance_valid(_nameLabel):
 		_nameLabel.visible = showName and not _charInvisible and Global.showNames and not _nameLabel.text.is_empty()
+		set_notify_local_transform(_nameLabel.visible)
+		if _nameLabel.visible:
+			var font := _nameLabel.get_theme_font("font")
+			var size_px := _nameLabel.get_theme_font_size("font_size")
+			name_extent = font.get_string_size(_nameLabel.text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).ceil()
+			name_extent.x = minf(name_extent.x, _nameLabel.size.x)
+		else:
+			name_extent = Vector2.ZERO
+			_nameLabel.position.y = 0
+		name_layout_changed.emit()
 	
 func SetCharacterNameColor(color:Color) -> void:
 	_nameLabel.self_modulate = color
@@ -204,5 +222,5 @@ func _on_dialog_font_size_changed(value: int) -> void:
 
 func _apply_preferences() -> void:
 	if _dialog_revealing and not Global.animateDialogs: _reveal_dialog()
-	_update_name_visibility()
 	_nameLabel.add_theme_font_size_override("font_size", Global.nameFontSize)
+	_update_name_visibility()

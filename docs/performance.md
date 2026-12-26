@@ -20,9 +20,38 @@ fixture sube de 18,35 a 35,34 MB, incluyendo diccionarios de referencia. No mide
 renderizar 5.000 personajes ni la capacidad de 5.000 conexiones.
 
 Ejecutar `tests/structure_benchmark.tscn` con Godot 4.8 y
-`PYAO_STRUCTURE_OUTPUT=/ruta/resultado.json`. Headless mide índices y memoria;
-la ejecución gráfica agrega carga/caché de mapas. Los percentiles se conservan
-como evidencia, sin umbrales inestables de tiempo en CI.
+`PYAO_STRUCTURE_OUTPUT=/ruta/resultado.json`. Con `--headless` mide índices
+y memoria. Con `--rendering-method gl_compatibility` agrega cambios de mapa y
+el dibujo de 100, 250 y 500 instancias de `character.tscn` con seis capas y
+nombres visibles. El escenario gráfico usa un viewport de 1024 × 768, sin red ni
+sonido. El informe `rendered_characters` registra reposo y movimiento por
+separado. Omite ocho cuadros de calentamiento por modalidad y mide 31 hasta
+`frame_post_draw`, con mediana y percentil 95 en microsegundos. También
+registra llamadas de dibujo, memoria del proceso y de video en bytes, y el
+costo aislado de distribuir los nombres. Los valores dependen del renderizador,
+la carga del equipo y el límite de 120 FPS. Se conservan como evidencia sin
+umbrales de velocidad en CI.
+
+`MapViewCache` indexa las salidas normales de la topología una vez. Las vistas
+precargadas se eligen según la distancia de la casilla local a las salidas
+reales cuando hay más de tres destinos. Los contadores de `cache` distinguen
+aciertos (`hits`), cargas a demanda (`misses`) y precargas (`preloads`). El
+presupuesto de 64 MiB es una estimación del árbol y sus datos. El terreno de
+cada visita se copia de la escena ya contrastada con la máscara de agua en
+`tools/tests/test_water_masks.py`. La importación de mapas binarios sigue
+aplicando la máscara.
+
+En las pruebas gráficas de dos clientes, `login_stages` contiene una lista por
+cliente con sus ingresos por contraseña y la reconexión final. Los tiempos se
+registran en microsegundos, sin datos de cuentas. `connection_us` comprende desde
+el envío del formulario hasta abrir la conexión y `server_reply_us` hasta
+recibir Logged. Para cada lote se acumula en `queue_wait_us` la espera desde
+el primer paquete hasta iniciar su despacho. `queue_peak` es el máximo de
+pendientes al comenzar un lote y `packets` el total procesado. `dispatch_us`
+incluye `map_load_us`. `first_draw_us` mide desde el formulario hasta el primer
+cuadro renderizado con mapa, personaje, estadísticas y capacidades listas.
+El marcador anterior `R10_LOGIN_PERFORMANCE` sigue midiendo en milisegundos
+hasta que aparecen el personaje y sus estadísticas.
 
 `tools/integration-world.py --source --scenario structure-profile` ejecuta dos
 clientes gráficos, servidor TLS y Redis propios. Compara jugadores concentrados

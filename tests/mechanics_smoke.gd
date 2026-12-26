@@ -12,6 +12,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	await get_tree().process_frame
+	_check_character_animations()
 	ClientInterface.capabilities.enabled = ClientCapabilities.REQUESTED
 	Global.skillPoints = 10
 	var window = load("res://ui/hub/skills_window.tscn").instantiate()
@@ -212,6 +213,7 @@ func _run() -> void:
 		_check(voice != null and voice.playing and voice.stream.resource_path == "res://Assets/Sfx/%d.wav" % wave, "El WAV de control del NPC no inició reproducción")
 	audio_screen.free()
 	AudioManager.StopAll()
+	await _check_audio_observer()
 	AudioManager.PlayAudio(3)
 	var sound := AudioManager.get_child(0) as AudioStreamPlayer
 	var stream_ref: WeakRef = weakref(sound.stream)
@@ -226,3 +228,70 @@ func _run() -> void:
 	_check(AudioManager.IsDrained(), "El mixer conserva reproducciones al cerrar")
 	print("MECHANICS_SMOKE: ", "FAIL" if _failed else "PASS")
 	get_tree().quit(1 if _failed else 0)
+
+func _check_audio_observer() -> void:
+	var observer := preload("res://tests/mechanics_client.gd").new()
+	observer.capture_label = "npc"
+	observer._watch_audio()
+	AudioManager.PlayAudio(17)
+	AudioManager.StopAll() # Cambio de mapa antes de ejecutar la observación.
+	AudioManager.PlayAudio(25) # El reproductor entra al árbol antes de play().
+	await get_tree().process_frame
+	_check(observer.audio_frames.size() == 1, "Se registró un reproductor destruido o se perdió el vigente")
+	if observer.audio_frames.size() == 1:
+		var row: Dictionary = observer.audio_frames[0]
+		_check(row.resource == "res://Assets/Sfx/25.wav" and row.started and row.label == "npc", "La observación no registró el inicio real del WAV")
+	AudioManager.child_entered_tree.disconnect(observer._audio_entered)
+	AudioManager.StopAll()
+
+func _check_character_animations() -> void:
+	var actor: Character = GameWorld.CharacterScene.instantiate()
+	add_child(actor)
+	actor.set_physics_process(false)
+	var renderer := actor.renderer
+	var looks := [[1, 1, 1, 1, 1, 1], [5, 301, 3, 1, 1, 4], [4, 401, 1, 1, 1, 5],
+		[84, -1, -1, -1, -1, 0], [87, 500, -1, -1, -1, 0], [1, 1, 1, 1, 1, 1]]
+	for ids in looks:
+		renderer.body = ids[0]
+		renderer.head = ids[1]
+		renderer.helmet = ids[2]
+		renderer.weapon = ids[3]
+		renderer.shield = ids[4]
+		renderer.boots = ids[5]
+		_check(renderer.animation_dirty, "Cambiar la apariencia debe invalidar las animaciones")
+		renderer.Stop() # Vista previa sin movimiento ni física.
+		_check(not renderer.animation_dirty and not renderer.walking, "Vista previa sin actualizar")
+		_check(renderer._bootsAnimatedSprite.visible == (ids[5] > 0), "Visibilidad de botas incorrecta")
+		for heading in [1, 2, 3, 4, 1]:
+			var direction: String = Enums.Heading.keys()[heading].to_lower()
+			for walking in [false, true, false]:
+				if walking: actor.MoveTo(heading)
+				else: actor.StopMoving() # Incluye un paso rechazado antes de llegar.
+				for tick in 4:
+					renderer.heading = heading
+					if tick > 0: _check(not renderer.animation_dirty, "Se invalidó el rumbo sin cambios")
+					actor._physics_process(0.0)
+					var body := renderer._bodyAnimatedSprite
+					var motion: String = ("walk_" if walking else "idle_") + direction
+					var layers := [body, renderer._headAnimatedSprite, renderer._helmetAnimatedSprite,
+						renderer._weaponAnimatedSprite, renderer._shieldAnimatedSprite]
+					for i in layers.size():
+						var sprite: AnimatedSprite2D = layers[i]
+						var key := "idle_" + direction if i in [1, 2] else motion
+						var frames := sprite.sprite_frames.get_frame_count(key)
+						if ids[i] < 0:
+							_check(frames == 0, "Una capa retirada mantiene gráficos")
+						else:
+							_check(frames > 0 and sprite.animation == key, "Animación desactualizada de %s (%d)" % [sprite.name, ids[i]])
+					if renderer._bootsAnimatedSprite.visible:
+						var boots := renderer._bootsAnimatedSprite
+						body.frame = tick % body.sprite_frames.get_frame_count(motion)
+						_check(boots.animation == motion and boots.frame == body.frame % boots.sprite_frames.get_frame_count(motion), "Botas desincronizadas")
+	# Cambiar una sola pieza durante el reposo y repetir el mismo paquete.
+	for part in ["weapon", "helmet", "shield", "boots"]:
+		renderer.set(part, 0)
+		_check(renderer.animation_dirty, "No se invalidó " + part)
+		actor._physics_process(0.0)
+		renderer.set(part, 0)
+		_check(not renderer.animation_dirty, "Se invalidó dos veces " + part)
+	actor.free()

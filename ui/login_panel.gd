@@ -9,6 +9,8 @@ signal register
 signal error(message:String)
 
 func _ready() -> void:
+	%Submit.pressed.connect(AudioManager.PlayClick)
+	%Reg.pressed.connect(AudioManager.PlayClick)
 	%Reg.pressed.connect(func(): register.emit())
 	%ShowPasswordButton.toggled.connect(_on_show_password_toggled)
 	%ShowPasswordButton.toggle_mode = true

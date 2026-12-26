@@ -71,6 +71,7 @@ func _ready() -> void:
 	_verify_spellbook_order()
 	_verify_trade()
 	_verify_ui()
+	_verify_dispatch_order()
 	_verify_screen_handoff()
 	_verify_receive_reconnection()
 	AudioManager.StopAll()
@@ -906,3 +907,40 @@ func _verify_targeting(fixtures: Dictionary) -> void:
 	ClientInterface.capabilities.clear()
 	check(not GameProtocol.WriteCastTarget(1, Vector2i.ONE), "Legacy recibió extensión de magia")
 	game.free()
+
+class QueueProbe extends GameScreen:
+	var seen: Array[int] = []
+	var append_during := PackedByteArray()
+	var retire_at := -1
+
+	func _HandleIncomingData(data: PackedByteArray) -> void:
+		seen.append(data.decode_u16(0))
+		if not append_during.is_empty():
+			_OnDataReceived(append_during)
+			append_during = PackedByteArray()
+			_ProccessMessages()
+		if seen.size() == retire_at: Retire()
+
+func _verify_dispatch_order() -> void:
+	for count in [480, 2048]:
+		var game := QueueProbe.new()
+		var now := Time.get_ticks_usec()
+		game.measure_login(now, now, now)
+		for i in count: game._OnDataReceived(PackedByteArray([i & 255, i >> 8]))
+		game.append_during = PackedByteArray([count & 255, count >> 8])
+		game._ProccessMessages()
+		game._ProccessMessages()
+		check(game.seen == range(count + 1) and game.networkMessages.is_empty(), "Se alteró el orden FIFO o la entrega única")
+		check(game.login_metrics.packets == count + 1 and game.login_metrics.queue_peak == count, "Medición incorrecta del lote")
+		game.free()
+	var old := QueueProbe.new()
+	old.retire_at = 2
+	for i in 4: old._OnDataReceived(PackedByteArray([i, 0]))
+	old._ProccessMessages()
+	var current := QueueProbe.new()
+	old._OnDataReceived(PackedByteArray([4, 0]))
+	current._OnDataReceived(PackedByteArray([5, 0]))
+	current._ProccessMessages()
+	check(old.seen == [0, 1] and old.networkMessages.is_empty() and current.seen == [5], "Paquetes residuales después del retiro")
+	old.free()
+	current.free()

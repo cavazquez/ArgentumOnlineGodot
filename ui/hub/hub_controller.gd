@@ -128,6 +128,8 @@ func _ready() -> void:
 	Global.preferences_changed.connect(_apply_preferences)
 	_apply_preferences()
 
+	for button in [_btnOptions, _btnSkills, _btnStadistics]:
+		button.pressed.connect(AudioManager.PlayClick)
 	_btnOptions.pressed.connect(Callable(self, "_on_btn_options_pressed"))
 	_btnSkills.pressed.connect(Callable(self, "_on_btn_skills_pressed"))
 	_btnStadistics.pressed.connect(Callable(self, "_on_btn_stadistics_pressed"))
@@ -176,6 +178,7 @@ func _style_equipment_tabs() -> void:
 	hover.bg_color = Color("2b2015")
 	for button_name in ["ShowEquipment", "ShowInventory", "ShowSpells"]:
 		var button := get_node("Inventory-Spell/" + button_name) as Button
+		button.pressed.connect(AudioManager.PlayClick)
 		button.add_theme_stylebox_override("normal", normal)
 		button.add_theme_stylebox_override("pressed", selected)
 		button.add_theme_stylebox_override("hover_pressed", selected)
@@ -373,8 +376,8 @@ func _HandleMouseInput(event:InputEventMouseButton) -> void:
 			print("Cursor restaurado después de hacer click en objetivo")
 	
 				  
-func _handle_key_event(event:InputEventKey) -> void: 
-	if IsWorldInputBlocked() or event.echo:
+func _handle_game_event(event: InputEvent) -> void:
+	if IsWorldInputBlocked() or event.is_echo():
 		return
 	if event.is_action_pressed("EquipObject"):
 		_equip_object()
@@ -400,7 +403,7 @@ func _handle_key_event(event:InputEventKey) -> void:
 		_steal()
 	if event.is_action_pressed("RequestRefresh"):
 		_request_position_update()
-	if event.is_action_released("ExitGame"):
+	if event is InputEventKey and event.is_action_released("ExitGame"):
 		_exit_game()
 	if event.is_action_pressed("ToggleSafeMode"):
 		GameProtocol.WriteSafeToggle()
@@ -410,7 +413,46 @@ func _handle_key_event(event:InputEventKey) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if InputBindings.capturing: return
 	if event is InputEventKey:
-		_handle_key_event(event)	
+		_handle_game_event(event)
+
+# Los ejes envían muestras continuas. Disparar una vez al cruzar el umbral
+# y exigir volver a la zona neutra antes de admitir otra acción del eje.
+const AXIS_PRESS := 0.5
+const AXIS_RELEASE := 0.25
+var _held_controls: Dictionary[Vector2i, bool] = {}
+var _application_focused := true
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_application_focused = false
+		# Cancelar salidas pendientes. Para rearmar un botón sostenido hay que soltarlo.
+		for control in _held_controls: _held_controls[control] = false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_application_focused = true
+
+func _unhandled_input(event: InputEvent) -> void:
+	var control: Vector2i
+	var pressed: bool
+	if event is InputEventJoypadButton:
+		control = Vector2i(event.device, event.button_index)
+		pressed = event.pressed
+	elif event is InputEventJoypadMotion:
+		control = Vector2i(event.device, -1 - event.axis)
+		var magnitude := absf(event.axis_value)
+		if magnitude > AXIS_RELEASE and magnitude < AXIS_PRESS: return
+		pressed = magnitude >= AXIS_PRESS
+	else:
+		return
+	if not pressed:
+		var exit_armed := _held_controls.get(control, false) as bool
+		_held_controls.erase(control)
+		if exit_armed and _application_focused and not IsWorldInputBlocked(): _exit_game()
+		return
+	if _held_controls.has(control): return
+	_held_controls[control] = false
+	if not _application_focused or IsWorldInputBlocked(): return
+	_held_controls[control] = event.is_action_pressed("ExitGame", false, true)
+	_handle_game_event(event)
 	
 	
 func _OnConsoleInputTextSubmitted(newText: String) -> void:

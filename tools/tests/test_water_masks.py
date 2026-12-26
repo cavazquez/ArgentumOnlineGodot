@@ -15,6 +15,14 @@ spec.loader.exec_module(module)
 
 
 class WaterMaskTests(unittest.TestCase):
+    def test_all_shipped_scenes_already_include_the_water_mask(self):
+        root = Path(__file__).parents[2]
+        scenes = root / "Maps"
+        data = json.loads((root / "protocol/water-masks.json").read_text(encoding="utf8"))
+        self.assertEqual(set(data["maps"]), {str(n) for n in range(1, 291)})
+        self.assertEqual(set(data["maps"]), {p.stem[3:] for p in scenes.glob("Map*.tscn")})
+        self.assertEqual(module.sync_scenes(data, scenes, check=True), [])
+
     def test_shore_update_preserves_other_flags_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

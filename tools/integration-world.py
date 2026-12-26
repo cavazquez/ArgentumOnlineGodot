@@ -58,6 +58,29 @@ SCENARIO_TIMEOUT_SECONDS = {
 }
 
 
+def login_measurements(log):
+    """Cada ingreso gráfico debe dejar un registro anónimo, incluido el último reingreso."""
+    records = re.findall(r"^R10_LOGIN_STAGES: (.+)$", log, re.MULTILINE)
+    if len(records) != log.count("R10_LOGIN_PERFORMANCE: ms=") + 1:
+        raise RuntimeError("Faltan mediciones del primer cuadro interactivo")
+    elapsed = ("connection_us", "server_reply_us", "queue_wait_us", "dispatch_us")
+    fields = {*elapsed, "queue_peak", "packets", "map_load_us", "first_draw_us"}
+    rows = []
+    for record in records:
+        row = json.loads(record)
+        if (
+            not isinstance(row, dict)
+            or row.keys() != fields
+            or any(type(v) is not int or v < 0 for v in row.values())
+            or not 1 <= row["queue_peak"] <= row["packets"]
+            or not 0 < row["map_load_us"] <= row["dispatch_us"]
+            or row["first_draw_us"] < sum(row[k] for k in elapsed)
+        ):
+            raise RuntimeError("Medición de ingreso inválida o con datos adicionales")
+        rows.append(row)
+    return rows
+
+
 def server_startup_budget(scenario):
     """El catálogo vacío del portable precede al plazo de login del producto."""
     return 360 if scenario == "platform" else 240
@@ -779,6 +802,7 @@ def worker(args):
             pending.replace(output / "screenshots.json")
         measured_seconds = []
         reconnect_states = []
+        login_stages = []
         for index in (1, 2):
             log = (output / f"godot-{index}.log").read_text()
             if (
@@ -799,6 +823,8 @@ def worker(args):
             if measured is None or float(measured[1]) < args.seconds:
                 raise RuntimeError("Godot no acredita la duración solicitada")
             measured_seconds.append(float(measured[1]))
+            if not args.headless:
+                login_stages.append(login_measurements(log))
             state = re.search(r"INTEGRATION_WORLD: RECONNECT_STATE (.+)", log)
             if not state:
                 raise RuntimeError(
@@ -994,6 +1020,8 @@ def worker(args):
         proof["snap_install_source"] = args.snap_source if args.snap_installed else None
         proof["godot_measured_seconds"] = measured_seconds
         proof["reconnect_states"] = reconnect_states
+        if not args.headless:
+            proof["login_stages"] = login_stages
         proof["native_export"] = bool(args.client_executable)
         if args.client_executable:
             proof["export_sha256"] = hashlib.sha256(

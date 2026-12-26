@@ -12,8 +12,9 @@ GitHub requiere habilitar **Dependabot version updates** en sus ajustes.
 1. Fusionar ambos commits, aprobar sus chequeos y usar la misma versión en
    `project.godot` y `pyproject.toml`. Crear el mismo tag `v<VERSION>` en ambos
    repositorios. Crear tags no compila ni modifica releases.
-2. Ejecutar manualmente `Cliente Linux` sobre el tag con `build_packages=true`,
-   `test_gameplay=all` y `server_ref` igual al SHA completo del servidor.
+2. Ejecutar manualmente `Cliente Linux` sobre el commit etiquetado de `main`
+   con `build_packages=true`, `native_platform=all`, `test_gameplay=all`
+   y `server_ref` igual al SHA completo del servidor.
    Conservar el ID de ejecución. Los artefactos duran siete días.
 3. Preparar las distribuciones y Snaps del servidor siguiendo su guía de CI.
 4. Ejecutar `Release GitHub` sobre main, indicando tag y el ID del workflow de
@@ -37,6 +38,61 @@ La Store se gestiona mediante `tools/release-pair.py`, con aceptación R01–R10
 promoción coordinada. Los seis comprobantes de la campaña deben tener hashes
 distintos e identificar el escenario correspondiente. Estos workflows no
 publican canales Snap automáticamente.
+
+## Comprobaciones de la campaña y la publicación
+
+Para repetir la campaña sin construir instaladores, elegir `test_gameplay=all`,
+`build_packages=false` y dejar `native_only=false`. La exportación Linux alimenta
+las 20 pruebas de mecánicas. Chromium comprueba dos sesiones WSS simultáneas, chat
+cruzado, música, cambio de mapa y reconexión. La opción `native_only` queda
+reservada para diagnosticar las plataformas nativas por separado.
+
+Con `build_packages=true`, los dos Snap pueden compilarse y probarse tan pronto
+como terminen la exportación Linux y las pruebas web, incluso si todavía falta
+asignar una Mac. `Release GitHub` y `tools/release-pair.py` exigen los mismos
+32 trabajos aprobados en una única ejecución del cliente.
+
+* Calidad, selección de plataformas, exportación Linux, web e integración.
+* Los cinco portables probados en Linux x86_64 y ARM64, Windows x86_64,
+  macOS Apple Silicon e Intel.
+* Ambos Snap del cliente, amd64 y arm64.
+* Las 20 mecánicas individuales, incluidas `storage-protocol`, `lottery` y
+  `durable-items`.
+
+Se consultan todas las páginas de intentos del mismo ID y commit. Para cada
+nombre se usa el último resultado disponible. Si se repite sólo una prueba,
+las demás conservan sus resultados anteriores. Un trabajo pendiente, cancelado,
+omitido o fallido impide publicar. Se puede reintentar ese trabajo en la misma
+ejecución. Al preparar los archivos se verifica además que cada manifiesto
+acredite la arquitectura del equipo que probó su portable.
+
+## Tamaño del ejecutable de macOS
+
+El cliente conserva el ejecutable universal y la firma ad hoc. El sufijo
+del ZIP indica qué equipo probó el paquete. La comparación local del cliente
+`1.0.0rc7` (`9ed459617373b73bc909bfc4ad91635d50901dc9`, Godot 4.8 estable)
+se hizo en Linux con `llvm-lipo` 21.1.8 sobre el ejecutable exportado.
+
+| Contenido Mach-O | Bytes | Reducción frente al universal |
+| --- | ---: | ---: |
+| Universal, ARM64 e Intel | 149.260.672 | — |
+| Sólo ARM64 | 70.730.464 | 52,61 % |
+| Sólo x86_64 | 78.481.792 | 47,42 % |
+
+Los valores corresponden al ejecutable sin comprimir. Los recursos, la
+compresión ZIP y el instalador también influyen en la descarga final. La
+medición local no verifica la firma ni la ejecución en macOS.
+
+En cada Mac, después de probar los dos clientes con el servidor y el ciclo
+de instalación, actualización y desinstalación en Homebrew, `tools/macos_size.py`
+comprueba los hashes del ejecutable y del manifiesto. Usa `lipo -archs` para
+exigir las dos arquitecturas y `lipo -thin` para medir una copia temporal de
+la arquitectura del equipo. Vuelve a verificar el hash y la firma del original
+con `codesign --verify --deep --strict`. El resumen de Actions y el archivo
+`native-verification/macos-size.json` del artefacto de cada Mac conservan los
+resultados. Las copias temporales se eliminan. Antes de distribuir un paquete
+por arquitectura habrá que probar su propia firma, instalación y actualización
+en ambos equipos y medir el ahorro del ZIP completo.
 
 ## Reintentos de carga y verificación
 

@@ -194,7 +194,23 @@ func _run() -> void:
 	GameProtocol.Clear()
 	helper._input(_key(KEY_TAB))
 	check(line.text == "/PARTY Bob" and GameProtocol.Flush().is_empty(), "Completar envía un comando o borra argumentos")
-	helper.clear()
+	helper._state_changed("commands", {"names": ["/MEDITAR", "/COMERCIAR", "/CAMBIARCLAVE"]}, "r2")
+	for sample in [["/meditr", "/MEDITAR "], ["/COMECIAR Ana", "/COMERCIAR Ana"]]:
+		line.text = sample[0]
+		helper._changed(line.text)
+		check(line.text == sample[0], "La sugerencia modificó el borrador")
+		helper._input(_key(KEY_TAB))
+		check(line.text == sample[1] and GameProtocol.Flush().is_empty(), "Tab no respeta el comando o sus argumentos")
+	for forbidden in ["/METRICS", "/CAMBIARCLVE", "meditr"]:
+		helper._changed(forbidden)
+		check(helper._matches.is_empty(), "Sugiere comandos ajenos o sensibles")
+	line.text = "/meditr"
+	helper._changed(line.text)
+	helper._state_changed("commands", {"names": ["/COMERCIAR"]}, "r3")
+	check(helper._matches.is_empty(), "Conserva comandos revocados")
+	helper._state_changed("reset", {}, "")
+	helper._changed("/COMECIAR")
+	check(helper._matches.is_empty() and helper._hint.text.is_empty(), "Reconectar conserva sugerencias")
 	check(helper.history.is_empty(), "Reconectar conserva el historial")
 	line.queue_free()
 	var local := CharacterLocalState.new()

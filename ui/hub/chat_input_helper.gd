@@ -44,7 +44,10 @@ func clear() -> void:
 	_draft = ""
 	_matches.clear()
 	_commands.clear()
-	if is_instance_valid(_hint): _hint.hide()
+	_completion_index = -1
+	if is_instance_valid(_hint):
+		_hint.text = ""
+		_hint.hide()
 
 func record(text: String) -> void:
 	var value := text.strip_edges()
@@ -70,7 +73,7 @@ func _state_changed(kind: String, data: Dictionary, _revision: String) -> void:
 	if kind == "reset": clear()
 	elif kind == "commands":
 		_commands = ChatCommandCatalog.completion(data.names) if data.has("names") else data.get("commands", []).duplicate(true)
-		if is_instance_valid(_line) and _line.has_focus(): _changed(_line.text)
+		if is_instance_valid(_line): _changed(_line.text)
 
 func dismiss_completion() -> bool:
 	if is_instance_valid(_hint) and _hint.visible:
@@ -84,9 +87,20 @@ func _changed(text: String) -> void:
 	_matches.clear()
 	_completion_index = -1
 	var prefix := text.split(" ", true, 1)[0].to_upper()
-	if text.begins_with("/"):
+	if text.begins_with("/") and not _line.secret:
 		for command in _commands:
 			if String(command.text).to_upper().begins_with(prefix): _matches.append(command)
+		if _matches.is_empty() and prefix.length() >= 4 and not prefix.to_lower() in SENSITIVE:
+			# Buscar sólo entre las opciones recibidas en esta sesión, nunca en el catálogo global.
+			var allowed := {}
+			for command in _commands:
+				var key := String(command.text).to_upper()
+				if not key.to_lower() in SENSITIVE:
+					allowed[key] = command
+			var fuzzy := FuzzySearch.new()
+			fuzzy.max_results = 3
+			for result in fuzzy.search_all(prefix, PackedStringArray(allowed.keys())):
+				_matches.append(allowed[result.target])
 	if _matches.is_empty():
 		_hint.hide()
 		return

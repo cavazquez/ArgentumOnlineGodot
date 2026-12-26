@@ -23,6 +23,7 @@ var _door_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _active_doors: Dictionary[Vector2i, bool] = {}
 
 func _ready() -> void:
+	set_process(false)
 	for graphic in _door_locations.graphics: _door_graphics[int(graphic)] = true
 	_cache = MapViewCache.new()
 	add_child(_cache)
@@ -39,11 +40,18 @@ func LoadMap(id:int) -> bool:
 		var scene := load(path) as PackedScene
 		if scene == null: return false
 		next_view = scene.instantiate()
+	# El importador ya incorporó la máscara de agua. La copia aísla puertas
+	# y cambios dinámicos de los metadatos que conserva la vista en caché.
+	var terrain: Variant = next_view.get_meta("data", null)
+	if not terrain is PackedByteArray or terrain.size() != 10000:
+		next_view.free()
+		push_error("Terreno de mapa inválido: %d" % id)
+		return false
 	_DeleteEntities()
 	if _view: _cache.keep(_map_id, _view)
 	_view = next_view
 	_map_id = id
-	_tiles = GameAssets.ApplyWaterMask(id, _view.get_meta("data"))
+	_tiles = terrain.duplicate()
 	%MapView.add_child(_view)
 	_ClearBakedDoors(id)
 	_cache.schedule(id)
@@ -81,6 +89,9 @@ func UnblockTile (x:int, y:int) -> void:
 	var tile = GetTile(x, y) & ~Enums.TileState.Blocked
 	SetTile(x, y, tile) 
 
+func PrioritizePlayer(character: Character) -> void:
+	if character.IsPlayer(): _cache.prioritize(_map_id, character.gridPosition)
+
 func AddCharacter(character:Character) -> void:
 	_TrackCharacter(character)
 	_GetLayer("Layer3").add_child(character)
@@ -96,9 +107,45 @@ func _TrackCharacter(character: Character) -> void:
 	_characters_by_id[character.instanceId] = character
 	_AddCharacterPosition(character)
 	character.grid_position_changed.connect(_CharacterPositionChanged)
+	character.name_layout_changed.connect(_queue_name_layout)
+	if character.name_extent.x > 0: _queue_name_layout()
 	character.instance_id_changed.connect(_CharacterIdChanged)
 	character.retiring.connect(_UntrackCharacter)
 	character.tree_exiting.connect(_UntrackCharacter.bind(character))
+
+func _queue_name_layout() -> void:
+	if is_inside_tree() and not is_processing():
+		set_process(true)
+
+func _process(_delta: float) -> void:
+	# Agrupar los pasos de física y los cambios de estado en un solo dibujo.
+	set_process(false)
+	_layout_names()
+
+func _layout_names() -> void:
+	# Usar posiciones interpoladas del mapa. El zoom de cámara escala por igual
+	# a los rótulos y a sus anclas. El orden de inserción da prioridad estable.
+	var occupied := {}
+	for character: Character in _characters_by_id.values():
+		if character.name_extent.x <= 0: continue
+		var size := character.name_extent
+		var rect := Rect2(character.position - Vector2(size.x / 2, 0), size)
+		# Las franjas horizontales acotan la búsqueda a los textos próximos.
+		while true:
+			var first := floori(rect.position.y / Consts.TileSize)
+			var last := floori(rect.end.y / Consts.TileSize)
+			var next_y := rect.position.y
+			for row in range(first, last + 1):
+				for other: Rect2 in occupied.get(row, []):
+					if rect.intersects(other):
+						next_y = maxf(next_y, other.end.y + 2)
+			if next_y == rect.position.y:
+				for row in range(first, last + 1):
+					if not occupied.has(row): occupied[row] = []
+					occupied[row].append(rect)
+				break
+			rect.position.y = next_y
+		character._nameLabel.position.y = rect.position.y - character.position.y
 
 func _AddCharacterPosition(character: Character) -> void:
 	var cell: Array = _characters_by_position.get(character.gridPosition, [])
@@ -119,6 +166,7 @@ func _RemoveCharacterPosition(character: Character, previous: Vector2i) -> void:
 func _CharacterPositionChanged(character: Character, previous: Vector2i) -> void:
 	_RemoveCharacterPosition(character, previous)
 	_AddCharacterPosition(character)
+	PrioritizePlayer(character)
 
 func _CharacterIdChanged(character: Character, previous: int) -> void:
 	if _characters_by_id.get(previous) == character:
@@ -140,6 +188,8 @@ func _UntrackCharacter(character: Character) -> void:
 	_character_slots.erase(identity)
 	_character_order.erase(identity)
 	character.grid_position_changed.disconnect(_CharacterPositionChanged)
+	character.name_layout_changed.disconnect(_queue_name_layout)
+	if character.name_extent.x > 0: _queue_name_layout()
 	character.instance_id_changed.disconnect(_CharacterIdChanged)
 	character.retiring.disconnect(_UntrackCharacter)
 	character.tree_exiting.disconnect(_UntrackCharacter.bind(character))

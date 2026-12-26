@@ -72,8 +72,13 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_cancel()
 		return
-	if not event.is_pressed() or event.is_echo() or InputBindings.encode(event).is_empty(): return
+	if event is InputEventJoypadMotion:
+		if absf(event.axis_value) < HubController.AXIS_PRESS: return
+	elif not event.is_pressed() or event.is_echo(): return
+	if InputBindings.encode(event).is_empty(): return
 	_pending = event.duplicate()
+	if _pending is InputEventJoypadMotion:
+		_pending.axis_value = signf(event.axis_value)
 	InputBindings.capturing = false
 	var conflicts := InputBindings.conflicts(_action, _pending)
 	if conflicts.is_empty(): _apply()

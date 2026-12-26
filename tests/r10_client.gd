@@ -65,7 +65,11 @@ func snapshot() -> Dictionary:
 		"inventory_swap_ms": inventory_swap_ms,
 		"modals": hub._VisibleModals().map(func(w): return w.name)}
 	for visible_character in screen._gameWorld.GetMapContainer()._characterCollection:
+		var label: Label = visible_character._nameLabel
+		var extent: Vector2 = visible_character.name_extent
+		var origin := label.global_position + (label.size - extent) * 0.5
 		result.character_names[str(visible_character.instanceId)] = {"text": visible_character.GetCharacterName(),
+			"bounds": [origin.x, origin.y, origin.x + extent.x, origin.y + extent.y],
 			"allowed": visible_character.showName, "visible": visible_character._nameLabel.is_visible_in_tree()}
 		result.world_characters[str(visible_character.instanceId)] = [visible_character.gridPosition.x,
 			visible_character.gridPosition.y, visible_character.renderer.body, visible_character.renderer.head]
@@ -175,6 +179,7 @@ func execute(command: Dictionary) -> bool:
 		var login = ScreenController.currentScreen
 		login._loginPanel.get_node("%Username").text = OS.get_environment("PYAO_TEST_USERNAME")
 		login._loginPanel.get_node("%Password").text = OS.get_environment("PYAO_TEST_PASSWORD")
+		login.measure_login = DisplayServer.get_name() != "headless"
 		login._loginPanel.get_node("%Submit").pressed.emit()
 		if not await host.wait_for(func(): return ScreenController.currentScreen is GameScreen, "R10 login"):
 			return false
@@ -187,6 +192,10 @@ func execute(command: Dictionary) -> bool:
 			"R10 personaje y estadísticas")
 		if accepted:
 			print("R10_LOGIN_PERFORMANCE: ms=", Time.get_ticks_msec() - login_started)
+			if DisplayServer.get_name() != "headless":
+				return await host.wait_for(func():
+					var g = ScreenController.currentScreen
+					return g is GameScreen and g.login_metrics.has("first_draw_us"), "R10 primer cuadro interactivo")
 		return accepted
 	if not ScreenController.currentScreen is GameScreen:
 		return false

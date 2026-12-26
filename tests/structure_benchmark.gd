@@ -14,7 +14,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	Engine.max_fps = 120
-	var report := {"engine": Engine.get_version_info(), "os": OS.get_name(), "entities": [], "limitations": ["Synthetic Character nodes exclude renderer children, textures and network", "Memory monitors are process observations, not additive object sizes", "Map cache estimated bytes are not measured RSS or VRAM", "Wall clock samples are not CI capacity gates"]}
+	var report := {"engine": Engine.get_version_info(), "os": OS.get_name(), "entities": [], "limitations": ["Only the entities section uses synthetic Character nodes without renderer children or textures. No section simulates a network", "Memory monitors are process observations, not additive object sizes", "Map cache estimated bytes are not measured RSS or VRAM", "Wall clock samples are not CI capacity gates"]}
 	for count in [100, 1000, 5000]:
 		var before := Performance.get_monitor(Performance.MEMORY_STATIC)
 		var world := MapContainer.new()
@@ -79,6 +79,13 @@ func _run() -> void:
 				assert(cache.views <= cache.limit_views and cache.estimated_bytes <= cache.limit_bytes)
 				changes.append({"map": map_id, "cycle":cycle, "load_call_usec":load_usec, "through_next_draw_usec": Time.get_ticks_usec() - begin, "cache":cache, "static_memory":Performance.get_monitor(Performance.MEMORY_STATIC), "video_memory":Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)})
 		report.graphical_map_changes = changes
+		container.size = Vector2(1024, 768)
+		viewport.size = Vector2i(1024, 768)
+		report.graphics = {"adapter": RenderingServer.get_video_adapter_name(),
+			"renderer": RenderingServer.get_current_rendering_method(), "viewport": [1024, 768]}
+		report.rendered_characters = []
+		for count in [100, 250, 500]:
+			report.rendered_characters.append(await _render_population(world, viewport, count))
 		container.queue_free()
 		await get_tree().process_frame
 	var output := OS.get_environment("PYAO_STRUCTURE_OUTPUT")
@@ -87,3 +94,56 @@ func _run() -> void:
 		file.store_string(JSON.stringify(report, "  ") + "\n")
 	print("STRUCTURE_BENCHMARK: ", JSON.stringify(report))
 	get_tree().quit(0)
+
+# Escena completa, seis capas y nombres de más de una casilla para incluir
+# el coste de distribuir las etiquetas sobre el mapa. Sin red ni audio.
+func _render_population(world: MapContainer, viewport: SubViewport, count: int) -> Dictionary:
+	var actors: Array[Character] = []
+	var before := Performance.get_monitor(Performance.MEMORY_STATIC)
+	for i in count:
+		var actor: Character = GameWorld.CharacterScene.instantiate()
+		actor.instanceId = i + 1
+		actor.gridPosition = Vector2i(38 + i % 25, 41 + i / 25)
+		actor.position = Vector2(actor.gridPosition * Consts.TileSize)
+		world.AddCharacter(actor)
+		actor.SetCharacterName("Prueba%03d" % i)
+		actor.renderer.body = 1
+		actor.renderer.head = 1
+		actor.renderer.helmet = 1
+		actor.renderer.shield = 1
+		actor.renderer.weapon = 1
+		actor.renderer.boots = 1
+		actors.append(actor)
+	var report := {"count": count}
+	for moving in [false, true]:
+		var times: Array[int] = []
+		for frame in 39:
+			var start := Time.get_ticks_usec()
+			if moving:
+				for actor in actors:
+					if actor.isMoving: continue
+					var east := actor.renderer.heading != Enums.Heading.East
+					actor.renderer.heading = Enums.Heading.East if east else Enums.Heading.West
+					actor.gridPosition += Vector2i.RIGHT if east else Vector2i.LEFT
+					actor.MoveTo(actor.renderer.heading)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			if frame >= 8: times.append(Time.get_ticks_usec() - start)
+		for actor in actors:
+			assert(actor.renderer._bodyAnimatedSprite.is_visible_in_tree())
+			assert(actor._nameLabel.is_visible_in_tree() and actor.name_extent.x > 0)
+			assert(viewport.get_visible_rect().has_point(actor.get_global_transform_with_canvas().origin))
+		times.sort()
+		report["moving" if moving else "idle"] = {
+			"samples": times.size(), "p50_usec": times[15], "p95_usec": times[29],
+			"static_memory": Performance.get_monitor(Performance.MEMORY_STATIC),
+			"video_memory": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED),
+			"draw_calls": viewport.get_render_info(Viewport.RENDER_INFO_TYPE_CANVAS, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)}
+	report.layout_labels = samples(world._layout_names, 1)
+	for actor in actors: world.DeleteCharacter(actor.instanceId)
+	actors.clear()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	assert(world._characters_by_id.is_empty() and world._characters_by_position.is_empty())
+	report.static_delta_after_free = Performance.get_monitor(Performance.MEMORY_STATIC) - before
+	return report

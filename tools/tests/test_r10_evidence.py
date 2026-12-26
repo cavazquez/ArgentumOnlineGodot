@@ -55,6 +55,29 @@ class AcceptanceTests(unittest.TestCase):
 
 
 class SourceProofTests(unittest.TestCase):
+    def test_login_metrics_require_anonymous_complete_graphical_evidence(self):
+        path = Path(__file__).parents[1] / "integration-world.py"
+        spec = importlib.util.spec_from_file_location("integration_world", path)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        row = dict(
+            connection_us=120, server_reply_us=90, queue_wait_us=11, dispatch_us=50,
+            queue_peak=11, packets=19, map_load_us=47, first_draw_us=310,
+        )
+        line = "R10_LOGIN_STAGES: " + json.dumps(row) + "\n"
+        marker = "R10_LOGIN_PERFORMANCE: ms=3\n"
+        self.assertEqual(runner.login_measurements(line), [row])
+        self.assertEqual(runner.login_measurements(line + marker + line), [row, row])
+        for invalid in ("", marker + line, line + line):
+            with self.assertRaises(RuntimeError):
+                runner.login_measurements(invalid)
+        for changes in (
+            {"username": "extra"}, {"packets": 0}, {"queue_peak": True},
+            {"map_load_us": 51}, {"first_draw_us": 270}, {"queue_wait_us": -1},
+        ):
+            with self.assertRaises(RuntimeError):
+                runner.login_measurements("R10_LOGIN_STAGES: " + json.dumps(row | changes))
+
     def test_native_export_must_match_commit_bytes_and_clean_source(self):
         path = Path(__file__).parents[1] / "integration-world.py"
         spec = importlib.util.spec_from_file_location("native_runner", path)
