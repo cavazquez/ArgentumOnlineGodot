@@ -188,6 +188,7 @@ func _ready() -> void:
 	print("INTEGRATION_WORLD: RECONNECT_WAIT")
 	if not await wait_for(func(): return FileAccess.file_exists(OS.get_environment("PYAO_TEST_RELEASED")), "liberación de sesión anterior"):
 		return
+	login.measure_login = DisplayServer.get_name() != "headless"
 	login._loginPanel.get_node("%Submit").pressed.emit()
 	if not await wait_for(func(): return ScreenController.currentScreen is GameScreen, "segundo login"):
 		return
@@ -211,6 +212,9 @@ func _ready() -> void:
 		return not restored._gameInput._consoleRichTextLabel.get_parsed_text().is_empty() and restored._gameInput.minimap.texture != null,
 		"objetos, cantidades, equipo, libro ordenado, consola y minimapa tras reconectar"):
 		return
+	if DisplayServer.get_name() != "headless":
+		if not await wait_for(func(): return game.login_metrics.has("first_draw_us"), "primer cuadro tras reconectar"):
+			return
 	print("INTEGRATION_WORLD: RECONNECT_STATE ", JSON.stringify({"inventory": expected_slots,
 		"spells": expected_spells, "hunger_before": hunger_before, "hunger_after": hunger_after,
 		"capabilities": ClientInterface.capabilities.enabled,

@@ -9,6 +9,9 @@ enum State {
 @export var _loginPanel:LoginPanel
 
 var _state:State
+var measure_login := false
+var _started_us := 0
+var _connected_us := 0
 
 func _ready() -> void:
 	%SecurityOptions.reparent(_loginPanel.get_node("%SecuritySlot"), false)
@@ -38,6 +41,7 @@ func _OnConnected() -> void:
 		var screen = load("uid://bp35uafwebjdb").instantiate()
 		ScreenController.SwitchScreen(screen)
 	elif _state == State.Login:
+		if measure_login: _connected_us = Time.get_ticks_usec()
 		GameProtocol.WriteLoginExistingCharacter(_loginPanel.GetUsername(), _loginPanel.GetPassword())
 		_Flush()
 	
@@ -84,13 +88,16 @@ func _HandleErrorMsg(message:String) -> void:
 	ClientInterface.DisconnectFromHost()
 
 func _HandleLogged(data:PackedByteArray) -> void:
+	var logged_us := Time.get_ticks_usec() if measure_login else 0
 	_DetachNetwork()
 	var screen = load("uid://b2dyxo3826bub").instantiate() as GameScreen
-	screen.networkMessages.append(data)
+	if measure_login: screen.measure_login(_started_us, _connected_us, logged_us)
+	screen._OnDataReceived(data)
 	
 	ScreenController.SwitchScreen(screen)
 		
 func _OnLoginPanelSubmit() -> void:
+	if measure_login: _started_us = Time.get_ticks_usec()
 	_ConnectToHost(State.Login)
 		
 func _OnLoginPanelRegister() -> void:

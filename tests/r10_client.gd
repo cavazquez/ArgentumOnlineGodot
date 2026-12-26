@@ -179,6 +179,7 @@ func execute(command: Dictionary) -> bool:
 		var login = ScreenController.currentScreen
 		login._loginPanel.get_node("%Username").text = OS.get_environment("PYAO_TEST_USERNAME")
 		login._loginPanel.get_node("%Password").text = OS.get_environment("PYAO_TEST_PASSWORD")
+		login.measure_login = DisplayServer.get_name() != "headless"
 		login._loginPanel.get_node("%Submit").pressed.emit()
 		if not await host.wait_for(func(): return ScreenController.currentScreen is GameScreen, "R10 login"):
 			return false
@@ -191,6 +192,10 @@ func execute(command: Dictionary) -> bool:
 			"R10 personaje y estadísticas")
 		if accepted:
 			print("R10_LOGIN_PERFORMANCE: ms=", Time.get_ticks_msec() - login_started)
+			if DisplayServer.get_name() != "headless":
+				return await host.wait_for(func():
+					var g = ScreenController.currentScreen
+					return g is GameScreen and g.login_metrics.has("first_draw_us"), "R10 primer cuadro interactivo")
 		return accepted
 	if not ScreenController.currentScreen is GameScreen:
 		return false

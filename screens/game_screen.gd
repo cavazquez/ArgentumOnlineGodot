@@ -20,6 +20,14 @@ var _scaled_crosshair_cursor = null
 var _gameContext:GameContext = GameContext.new()
 var _mainCharacterInstanceId:int = -1
 var networkMessages:Array[PackedByteArray]
+var _reading_messages := false
+
+# Sólo se mide el acceso en los recorridos de integración. El diccionario
+# contiene tiempos relativos y contadores, nunca comandos ni datos de cuenta.
+var login_metrics: Dictionary = {}
+var _login_start_us := 0
+var _queued_at_us := 0
+var _waiting_for_draw := false
 var _dispatcher := AOMessageDispatcher.new()
 var _visuals: CombatVisuals
 var _presentation: WorldPresentation
@@ -104,12 +112,23 @@ func Retire() -> void:
 func _exit_tree() -> void:
 	Retire()
 	
-func _OnDataReceived(data:PackedByteArray) -> void: 
+func measure_login(started_us: int, connected_us: int, logged_us: int) -> void:
+	_login_start_us = started_us
+	login_metrics = {
+		"connection_us": connected_us - started_us,
+		"server_reply_us": logged_us - connected_us,
+		"queue_wait_us": 0, "queue_peak": 0,
+		"map_load_us": 0, "dispatch_us": 0, "packets": 0,
+	}
+
+func _OnDataReceived(data:PackedByteArray) -> void:
 	if _retired: return
+	if _login_start_us and networkMessages.is_empty(): _queued_at_us = Time.get_ticks_usec()
 	networkMessages.push_back(data)
 
 func _process(_delta: float) -> void:
 	_ProccessMessages()
+	if _retired: return
 	_UpdatePingStatus(Time.get_ticks_msec())
 	_CheckKeys()
 	_UpdateCameraPosition()
@@ -120,7 +139,20 @@ func _process(_delta: float) -> void:
 			Global.character_local.open_profile(ClientInterface.local_character_key(Global.username))
 			Global.character_local.visit(_gameContext.player_map)
 	_FlushData()
-	
+	if _login_start_us and not _waiting_for_draw and _map_ready and _gameContext.player_stats.max_hp > 0:
+		if (_gameContext.player_map > 0 and _gameWorld.GetCharacter(_mainCharacterInstanceId) != null
+				and ClientInterface.capabilities.has_feature(ClientCapabilities.TARGETED_CAST)
+				and not _gameInput.get_node("%LblName").text.is_empty()):
+			_waiting_for_draw = true
+			RenderingServer.frame_post_draw.connect(_first_draw, CONNECT_ONE_SHOT)
+
+func _first_draw() -> void:
+	_waiting_for_draw = false
+	if _retired or not _map_ready: return
+	login_metrics["first_draw_us"] = Time.get_ticks_usec() - _login_start_us
+	_login_start_us = 0
+	print("R10_LOGIN_STAGES: ", JSON.stringify(login_metrics))
+
 func _UpdateCameraPosition() -> void:
 	var character = _gameWorld.GetCharacter(_mainCharacterInstanceId)
 	if character && _camera:
@@ -209,10 +241,26 @@ func _CanMoveTo(x:int, y:int) -> bool:
 	return true
 
 #region Network
-func _ProccessMessages() -> void: 
-	while not _retired and !networkMessages.is_empty():
-		var data = networkMessages.pop_front()
-		_HandleIncomingData(data) 
+func _ProccessMessages() -> void:
+	if _reading_messages or networkMessages.is_empty() or _retired: return
+	_reading_messages = true
+	var started := 0
+	if _login_start_us:
+		started = Time.get_ticks_usec()
+		login_metrics.queue_wait_us += started - _queued_at_us
+		login_metrics.queue_peak = maxi(login_metrics.queue_peak, networkMessages.size())
+	# Los mensajes agregados por un handler se consumen al final del mismo
+	# lote. Retire borra el lote y evita el despacho en una sesión posterior.
+	var cursor := 0
+	while not _retired and cursor < networkMessages.size():
+		var data := networkMessages[cursor]
+		cursor += 1
+		_HandleIncomingData(data)
+	networkMessages.clear()
+	_reading_messages = false
+	if _login_start_us:
+		login_metrics.dispatch_us += Time.get_ticks_usec() - started
+		login_metrics.packets += cursor
 
 func _HandleIncomingData(data:PackedByteArray) -> void:
 	# ClientInterface entrega exactamente un paquete, ya reconstruido y validado.
@@ -615,7 +663,8 @@ func _HandleUserCharIndexInServer(p:UserCharIndexInServer) -> void:
 	var character = _gameWorld.GetCharacter(p.charIndex)
 	
 	if character:
-		character.SetAsPlayer(true)  # Marcar este personaje como el del jugador
+		character.SetAsPlayer(true)
+		_gameWorld.GetMapContainer().PrioritizePlayer(character)
 		_map_ready = true
 		_gameInput.minimap.update_player_position(
 			character.gridPosition.x,\
@@ -649,6 +698,7 @@ func _HandleCharacterCreate(p:CharacterCreate) -> void:
 	var character := _gameWorld.CreateCharacter(p)
 	if p.charIndex == _mainCharacterInstanceId:
 		character.SetAsPlayer(true)
+		_gameWorld.GetMapContainer().PrioritizePlayer(character)
 		_gameInput.minimap.update_player_position(p.x, p.y)
 		_map_ready = true
 	character.FadeIn()
@@ -721,9 +771,11 @@ func _HandleChangeMap(p:ChangeMap) -> void:
 	_gameInput.InvalidateCrafting()
 	_map_ready = false
 	_presentation.begin(p.mapId)
+	var started := Time.get_ticks_usec() if _login_start_us else 0
 	if not _gameWorld.SwitchMap(p.mapId):
 		ClientInterface._fail("No se pudo cargar el mapa %d." % p.mapId)
 		return
+	if _login_start_us: login_metrics.map_load_us += Time.get_ticks_usec() - started
 	_gameContext.player_map = p.mapId
 	_gameInput.minimap.load_thumbnail(p.mapId)
 	if ClientInterface.capabilities.has_feature(ClientCapabilities.WORLD_STATE):
