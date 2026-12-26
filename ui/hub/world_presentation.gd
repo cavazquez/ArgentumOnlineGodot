@@ -15,7 +15,6 @@ var _fade: Tween
 var _rain_fade: Tween
 var _rain_target := 0.0
 var _transition_seconds := 0.2
-var _topology: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://protocol/world-topology.json"))
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -37,7 +36,7 @@ func _ready() -> void:
 	_freeze.hide()
 	add_child(_freeze)
 	_audio = AudioStreamPlayer.new()
-	_audio.bus = "sfx"
+	_audio.bus = AudioManager.SFX_BUS
 	_audio.finished.connect(_audio_finished)
 	add_child(_audio)
 	Global.preferences_changed.connect(_preferences)
@@ -68,11 +67,7 @@ func begin(next_map: int) -> void:
 			_freeze.texture = ImageTexture.create_from_image(image)
 			_freeze.modulate.a = 1.0
 			_freeze.show()
-	_transition_seconds = 0.2
-	for edge in _topology.get("edges", []):
-		if int(edge.get("from", -1)) == map_id and int(edge.get("to", -1)) == next_map and edge.get("kind", "") in ["cardinal", "diagonal"]:
-			_transition_seconds = 0.12
-			break
+	_transition_seconds = 0.12 if MapViewCache.are_neighbours(map_id, next_map) else 0.2
 	map_id = next_map
 	waiting = true
 	_weather.clear()

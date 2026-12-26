@@ -42,6 +42,9 @@ static func _static_init() -> void:
 			cells.append(Vector2(cell[0], cell[1]))
 		_exits[origin][target] = cells
 
+static func are_neighbours(origin: int, target: int) -> bool:
+	return _neighbours.has(origin) and _neighbours[origin].has(target)
+
 func neighbours(map_id: int) -> Array[int]:
 	var result: Array[int] = []
 	if _neighbours.has(map_id): result.assign(_neighbours[map_id])
