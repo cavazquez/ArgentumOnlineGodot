@@ -33,6 +33,10 @@ def local_certificates(work: Path) -> tuple[Path, Path, Path]:
         Path(issuer, "server.ext").write_text(
             "basicConstraints=critical,CA:FALSE\n"
             "keyUsage=critical,digitalSignature,keyEncipherment\n"
+            # El verificador estricto de Python exige la referencia a la CA.
+            # No depender de las extensiones implícitas de cada OpenSSL.
+            "subjectKeyIdentifier=hash\n"
+            "authorityKeyIdentifier=keyid:always\n"
             "extendedKeyUsage=serverAuth\n"
             "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
         )
