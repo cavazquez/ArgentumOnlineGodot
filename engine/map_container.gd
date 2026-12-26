@@ -17,6 +17,7 @@ var _characters_by_position: Dictionary[Vector2i, Array] = {}
 var _character_slots: Dictionary[int, int] = {}
 var _character_order: Dictionary[int, int] = {}
 var _next_character_order := 0
+var _names_pending := false
 var _objects_by_position: Dictionary[Vector2i, Node2D] = {}
 var _object_slots: Dictionary[int, int] = {}
 var _door_sprites: Dictionary[Vector2i, Sprite2D] = {}
@@ -96,9 +97,42 @@ func _TrackCharacter(character: Character) -> void:
 	_characters_by_id[character.instanceId] = character
 	_AddCharacterPosition(character)
 	character.grid_position_changed.connect(_CharacterPositionChanged)
+	character.name_layout_changed.connect(_queue_name_layout)
+	if character.name_extent.x > 0: _queue_name_layout()
 	character.instance_id_changed.connect(_CharacterIdChanged)
 	character.retiring.connect(_UntrackCharacter)
 	character.tree_exiting.connect(_UntrackCharacter.bind(character))
+
+func _queue_name_layout() -> void:
+	if not _names_pending and is_inside_tree():
+		_names_pending = true
+		_layout_names.call_deferred()
+
+func _layout_names() -> void:
+	_names_pending = false
+	# Usar posiciones interpoladas del mapa. El zoom de cámara escala por igual
+	# a los rótulos y a sus anclas. El orden de inserción da prioridad estable.
+	var occupied := {}
+	for character: Character in _characters_by_id.values():
+		if character.name_extent.x <= 0: continue
+		var size := character.name_extent
+		var rect := Rect2(character.position - Vector2(size.x / 2, 0), size)
+		# Las franjas horizontales acotan la búsqueda a los textos próximos.
+		while true:
+			var first := floori(rect.position.y / Consts.TileSize)
+			var last := floori(rect.end.y / Consts.TileSize)
+			var next_y := rect.position.y
+			for row in range(first, last + 1):
+				for other: Rect2 in occupied.get(row, []):
+					if rect.intersects(other):
+						next_y = maxf(next_y, other.end.y + 2)
+			if next_y == rect.position.y:
+				for row in range(first, last + 1):
+					if not occupied.has(row): occupied[row] = []
+					occupied[row].append(rect)
+				break
+			rect.position.y = next_y
+		character._nameLabel.position.y = rect.position.y - character.position.y
 
 func _AddCharacterPosition(character: Character) -> void:
 	var cell: Array = _characters_by_position.get(character.gridPosition, [])
@@ -140,6 +174,8 @@ func _UntrackCharacter(character: Character) -> void:
 	_character_slots.erase(identity)
 	_character_order.erase(identity)
 	character.grid_position_changed.disconnect(_CharacterPositionChanged)
+	character.name_layout_changed.disconnect(_queue_name_layout)
+	if character.name_extent.x > 0: _queue_name_layout()
 	character.instance_id_changed.disconnect(_CharacterIdChanged)
 	character.retiring.disconnect(_UntrackCharacter)
 	character.tree_exiting.disconnect(_UntrackCharacter.bind(character))

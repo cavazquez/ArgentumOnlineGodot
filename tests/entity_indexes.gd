@@ -17,6 +17,49 @@ func actor(world: MapContainer, identity: int, cell: Vector2i) -> Character:
 func _ready() -> void:
 	_run.call_deferred()
 
+func _names(world: MapContainer) -> void:
+	var old_names := Global.showNames
+	var old_size := Global.nameFontSize
+	Global.showNames = true
+	Global.nameFontSize = 12
+	var pair: Array[Character] = []
+	for index in 2:
+		var actor_scene: Character = preload("res://engine/character/character.tscn").instantiate()
+		actor_scene.instanceId = 7000 + index
+		actor_scene.position = Vector2(100 + 32 * index, 100)
+		world.add_child(actor_scene)
+		world._TrackCharacter(actor_scene)
+		actor_scene.SetCharacterName("FixtureNombre%d" % index)
+		pair.append(actor_scene)
+	await get_tree().process_frame
+	var a := pair[0]
+	var b := pair[1]
+	_check(a._nameLabel.position.y == 0 and b._nameLabel.position.y >= a.name_extent.y, "Nombres cercanos superpuestos")
+	b.position.x += 250
+	await get_tree().process_frame
+	_check(b._nameLabel.position.y == 0, "Alejarse no restaura el rótulo")
+	b.position.x -= 250
+	Global.nameFontSize = 24
+	world.scale = Vector2(1.25, 1.25)
+	await get_tree().process_frame
+	_check(b._nameLabel.position.y >= a.name_extent.y, "Solapamiento al ampliar la fuente")
+	a.SetCharacterInvisible(true)
+	await get_tree().process_frame
+	_check(not a._nameLabel.visible and b._nameLabel.position.y == 0, "Un invisible desplaza el nombre vecino")
+	a.SetCharacterInvisible(false)
+	Global.showNames = false
+	await get_tree().process_frame
+	_check(not a._nameLabel.visible and not b._nameLabel.visible, "Se revela un nombre oculto")
+	Global.showNames = true
+	await get_tree().process_frame
+	world.DeleteCharacter(a.instanceId)
+	await get_tree().process_frame
+	_check(b._nameLabel.position.y == 0, "Una baja dejó un rótulo desplazado")
+	world.DeleteCharacter(b.instanceId)
+	world.scale = Vector2.ONE
+	Global.nameFontSize = old_size
+	Global.showNames = old_names
+
 func _run() -> void:
 	var world := MapContainer.new()
 	add_child(world)
@@ -69,6 +112,7 @@ func _run() -> void:
 	await get_tree().process_frame
 	_check(world.GetCharacter(3) == next and world.GetCharacterAt(1, 1) == next, "Bajas del mapa anterior afectaron el nuevo")
 	next.free()
+	await _names(world)
 	world.queue_free()
 	await get_tree().process_frame
 	print("ENTITY_INDEXES: ", "FAIL" if _failed else "PASS")
