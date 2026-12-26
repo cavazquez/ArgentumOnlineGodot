@@ -3,7 +3,7 @@
 ```sh
 uv run --project ../pyao-server python tools/integration-world.py \
   --source --scenario npc-loot --server-project ../pyao-server \
-  --godot /ruta/al/Godot_v4.7.2-stable_linux.x86_64 \
+  --godot /ruta/al/Godot_v4.8-stable_linux.x86_64 \
   --output /tmp/pyao-npc-loot --seconds 30
 ```
 

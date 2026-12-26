@@ -64,6 +64,9 @@ func _show_error(message: String) -> void:
 # Maneja el evento de entrada en los campos de texto
 func _on_edit_gui_input(event: InputEvent, edit: LineEdit) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.is_action_pressed("ui_toggle_fullscreen"):
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 			get_viewport().set_input_as_handled()
 			if edit == _clan_name_edit:
