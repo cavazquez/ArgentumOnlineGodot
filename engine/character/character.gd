@@ -61,7 +61,10 @@ func _ready() -> void:
 		_apply_outline_effect()
 
 func _physics_process(delta: float) -> void:
-	_ProcessAnimation()
+	# El cuadro de cada capa lo avanza AnimatedSprite2D. No reiniciar la
+	# marcha entre dos pasos consecutivos recibidos en el mismo ciclo.
+	if renderer.animation_dirty or renderer.walking != isMoving:
+		_ProcessAnimation()
 	_ProcessMovement(delta)
 	if _dialog_revealing:
 		_dialog_progress += delta * 35.0

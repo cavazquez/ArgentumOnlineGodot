@@ -16,7 +16,9 @@ var _boots := 0
 var boots: int:
 	get: return _boots
 	set(value):
+		if _boots == value: return
 		_boots = value
+		animation_dirty = true
 		if not is_node_ready(): return
 		_update_boots()
 
@@ -34,7 +36,7 @@ func _update_boots() -> void:
 func _sync_boots() -> void:
 	if not is_node_ready() or not _bootsAnimatedSprite.visible: return
 	var key: String = _bodyAnimatedSprite.animation
-	if not _bootsAnimatedSprite.sprite_frames.has_animation(key): return
+	if not _bootsAnimatedSprite.sprite_frames.has_animation(key) or not _bodyAnimatedSprite.sprite_frames.has_animation(key): return
 	var texture := _bodyAnimatedSprite.sprite_frames.get_frame_texture(key, 0)
 	if texture == null: return
 	var ratio := 0.65 if texture.get_height() < 30 else 0.8
@@ -72,54 +74,72 @@ var _helmet:int
 var _weapon:int
 var _shield:int
 
-var heading:int = Enums.Heading.South
+var animation_dirty := true
+var walking := false
+var heading:int = Enums.Heading.South:
+	set(value):
+		if heading == value: return
+		heading = value
+		animation_dirty = true
 
 var body:int:
 	get:
 		return _body
 	set(value):
+		if _body == value: return
+		animation_dirty = true
 		_set_body(value)
 
 var head: int:
 	get:
 		return _head
 	set(value):
+		if _head == value: return
+		animation_dirty = true
 		_set_head(value)
 
 var helmet: int:
 	get:
 		return _helmet
 	set(value):
+		if _helmet == value: return
+		animation_dirty = true
 		_set_helmet(value)
 
 var weapon: int:
 	get:
 		return _weapon
 	set(value):
+		if _weapon == value: return
+		animation_dirty = true
 		_set_weapon(value)
 
 var shield: int:
 	get:
 		return _shield
 	set(value):
+		if _shield == value: return
+		animation_dirty = true
 		_set_shield(value)
 
 func Play() -> void:
-	var key = (Enums.Heading.keys()[heading]).to_lower()  
-	_bodyAnimatedSprite.play("walk_" + key)
-	_shieldAnimatedSprite.play("walk_" + key)
-	_weaponAnimatedSprite.play("walk_" + key)
-	_headAnimatedSprite.play("idle_" + key)
-	_helmetAnimatedSprite.play("idle_" + key)
-	_sync_boots()
-	
+	_set_animation(true)
+
 func Stop() -> void:
-	var key = (Enums.Heading.keys()[heading]).to_lower()  
-	_bodyAnimatedSprite.play("idle_" + key)
-	_shieldAnimatedSprite.play("idle_" + key)
-	_weaponAnimatedSprite.play("idle_" + key)
-	_headAnimatedSprite.play("idle_" + key)
-	_helmetAnimatedSprite.play("idle_" + key)
+	_set_animation(false)
+
+func _set_animation(moving: bool) -> void:
+	if not animation_dirty and walking == moving: return
+	walking = moving
+	animation_dirty = false
+	var key: String = Enums.Heading.keys()[heading].to_lower()
+	var idle := "idle_" + key
+	var motion := "walk_" + key if moving else idle
+	_bodyAnimatedSprite.play(motion)
+	_shieldAnimatedSprite.play(motion)
+	_weaponAnimatedSprite.play(motion)
+	_headAnimatedSprite.play(idle)
+	_helmetAnimatedSprite.play(idle)
 	_sync_boots()
 
 func _set_weapon(id:int) -> void:
@@ -142,8 +162,8 @@ func _set_head(id:int) -> void:
 
 func _set_body(id:int) -> void:
 	_body = id
-	if is_node_ready(): _update_boots()
 	_bodyAnimatedSprite.sprite_frames = _LoadSpriteFrames("res://Resources/Character/Bodies/body_%d.tres" % id)
+	if is_node_ready(): _update_boots()
 	_align_head()
 	
 	if _verticalAlign:
