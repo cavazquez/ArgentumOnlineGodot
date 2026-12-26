@@ -83,6 +83,7 @@ func snapshot() -> Dictionary:
 		elif panel is MerchantPanel:
 			result.panel = "merchant"
 			result.merchant_items = {}
+			result.can_submit_offer = not panel._actionButton.disabled
 			if panel._merchantInventory != null:
 				for index in panel._merchantInventory.GetSize():
 					var stack: ItemStack = panel._merchantInventory.GetSlot(index)
@@ -446,6 +447,11 @@ func execute(command: Dictionary) -> bool:
 				else:
 					panel._bankInventoryContainer._InventorySlotOnPressed(int(command.slot) - 1)
 					panel._on_btn_extract_pressed()
+		"confirm_offer":
+			if not hub._currentPanel is MerchantPanel: return false
+			var panel: MerchantPanel = hub._currentPanel
+			if panel._actionButton.disabled: return false
+			panel._actionButton.pressed.emit()
 		"merchant":
 			if not hub._currentPanel is MerchantPanel:
 				return false
@@ -463,7 +469,8 @@ func execute(command: Dictionary) -> bool:
 			panel._Select(int(command.slot) - 1, "buy" if command.buy else "sell")
 			panel._quantitySpinBox.value = command.amount
 			if panel._actionButton.disabled: return false
-			panel._actionButton.pressed.emit()
+			if not command.get("select_only", false):
+				panel._actionButton.pressed.emit()
 		"trade":
 			if not hub._currentPanel is PlayerTradePanel:
 				return false

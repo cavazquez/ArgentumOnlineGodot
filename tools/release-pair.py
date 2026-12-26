@@ -153,8 +153,16 @@ def validate_campaign(manifest, root):
     require(campaign.get("passed") is True and campaign.get("sources") == expected, "Campaña fallida o de otros commits")
     rows = campaign.get("records", [])
     require(len(rows) == len(CAMPAIGN_SCENARIOS) and {row["scenario"] for row in rows} == CAMPAIGN_SCENARIOS, "Campaña incompleta")
+    require(
+        len({row["sha256"] for row in rows}) == len(rows),
+        "La campaña reutiliza un resultado para varios escenarios",
+    )
     for row in rows:
         result = read(reference({"file": row["proof"], "sha256": row["sha256"]}, path.parent))
+        require(
+            result.get("scenario") == row["scenario"],
+            "El comprobante pertenece a otro escenario: " + row["scenario"],
+        )
         require(result.get("passed", result.get("regression_passed")) is True, "Escenario fallido: " + row["scenario"])
         require(result.get("server_commit") == expected["server"] and result.get("client_commit") == expected["client"], "Escenario de otros commits")
         require(result.get("release_version") == manifest["version"], "Escenario de otra versión")

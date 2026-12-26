@@ -115,27 +115,43 @@ class Phase50World(R10World):
         targets = {key: npc for key in store.scan_iter("npc:instance:*")
                    if (npc := store.hgetall(key)).get("npc_id") == "500" and npc.get("map_id") == "2"}
         assert len(targets) == 3
-        for key in targets:
-            npc = store.hgetall(key)
-            if not npc: continue  # Otro clic del grupo móvil ya pudo vencerlo.
-            # Preparar cada encuentro con la cuenta desconectada; los NPC
-            # conservan su vida, movimiento y catálogo originales.
-            from src.services.map.map_resources_service import MapResourcesService
-            terrain = MapResourcesService().resources["map_2"]
-            occupied = {(int(row["x"]), int(row["y"])) for other in store.scan_iter("npc:instance:*")
-                        if (row := store.hgetall(other)).get("map_id") == "2"}
-            tx,ty = int(npc["x"]),int(npc["y"])
-            at = next((tx+dx,ty+dy) for dx,dy in [(0,1),(1,0),(0,-1),(-1,0)]
-                      if (tx+dx,ty+dy) not in terrain["blocked"] | terrain["water"] | occupied)
-            self.relocate(store,{1:(2,*at)},allow_adjustment=True)
-            def defeated():
+        from quest_target import free_tile, in_cast_view
+        from src.services.map.map_resources_service import MapResourcesService
+
+        terrain = MapResourcesService().resources["map_2"]
+        blocked = terrain["blocked"] | terrain["water"]
+
+        def defeated(key):
+            current = store.hgetall(key)
+            if not current or int(current["hp"]) <= 0:
+                return True
+            actor = int(current["char_index"])
+            view = self.command(1, "snapshot")
+            if not in_cast_view(view, actor) or view["target"] != 0:
+                # El murciélago puede desplazarse hacia el segundo jugador
+                # durante el login. Mantener intacta su IA y mover sólo la cuenta
+                # de prueba desconectada, con las coordenadas más recientes.
+                occupied = {(int(row["x"]), int(row["y"])) for other in store.scan_iter("npc:instance:*")
+                            if (row := store.hgetall(other)).get("map_id") == "2"}
+                peer = self.command(2, "snapshot")
+                occupied.add((peer["x"], peer["y"]))
                 current = store.hgetall(key)
-                if not current or int(current["hp"]) <= 0: return True
-                self.command(1, "cast", slot=2, actor=int(current["char_index"]), x=int(current["x"]), y=int(current["y"]))
-                time.sleep(1.2)
-                return not store.exists(key) or int(store.hget(key, "hp") or 0) <= 0
-            self.wait(defeated, "vencer al NPC móvil mediante el cliente", 90)
-            self.wait(lambda: not store.exists(key), "liquidación de la baja confirmada")
+                if not current or int(current["hp"]) <= 0:
+                    return True
+                at = free_tile(current, blocked | occupied)
+                if at:
+                    self.relocate(store, {1: (2, *at)}, allow_adjustment=True)
+                return False
+
+            result = self.command(1, "cast", slot=2, actor=actor, x=int(current["x"]), y=int(current["y"]))
+            if result["target"] != 0:
+                return False  # Sigue en selección, el clic no lanzó el hechizo.
+            time.sleep(1.2)
+            return int(store.hget(key, "hp") or 0) <= 0
+
+        for key in targets:
+            self.wait(lambda key=key: defeated(key), "vencer al NPC móvil mediante el cliente", 90)
+            self.wait(lambda key=key: not store.exists(key), "liquidación de la baja confirmada")
         deaths = {npc["instance_id"]: json.loads(store.get("npc:death:" + npc["instance_id"]) or "null")
                   for npc in targets.values()}
         assert all(death and death["result"]["settled"] for death in deaths.values())

@@ -113,7 +113,7 @@ func _run() -> void:
 	for count in [0, 1, 99, 100, 101, 32767]:
 		inventory.SetSlot(0, ItemStack.new(count, false, item))
 		merchant._Select(0, "buy")
-		_check(merchant._quantitySpinBox.max_value == maxi(1, count), "Stock y máximo divergen")
+		_check(merchant._quantitySpinBox.max_value == clampi(count, 1, 10000), "Stock y máximo divergen")
 		var labels := {}
 		for button in merchant._quick.get_children():
 			_check(not labels.has(button.text), "Presets duplicados")

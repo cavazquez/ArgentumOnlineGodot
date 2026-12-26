@@ -195,7 +195,7 @@ class R10World:
         return self.view(index, lambda v: text.lower() in v["console"].lower(), text)
 
     def relocate(
-        self, store, positions, *, reset=False, stats=None, accounts=None, allow_adjustment=False
+        self, store, positions, *, reset=False, stats=None, accounts=None, attrs=None, allow_adjustment=False
     ):
         actual = {}
         for index in positions:
@@ -252,6 +252,8 @@ class R10World:
                 asyncio.run(adopt_fixture())
             if stats and index in stats:
                 store.hset(f"player:{uid}:user_stats", mapping=stats[index])
+            if attrs and index in attrs:
+                store.hset(f"player:{uid}:stats", mapping=attrs[index])
             self.command(index, "login")
             view = self.view(
                 index,
@@ -271,7 +273,7 @@ class R10World:
         self.save()
         return actual
 
-    def encounter(self, store, locations, name, primary, companion, *, stats=None):
+    def encounter(self, store, locations, name, primary, companion, *, stats=None, attrs=None):
         """Ubica el fixture junto al NPC real, que conserva su movimiento habitual."""
         npc = store.hgetall(f"npc:instance:{self.targets[name]}")
         nx, ny = int(npc["x"]), int(npc["y"])
@@ -309,6 +311,7 @@ class R10World:
                     store,
                     {primary: (1, px, py), companion: (1, *far)},
                     stats=stats,
+                    attrs=attrs,
                     allow_adjustment=True,
                 )
         raise RuntimeError(
@@ -929,19 +932,38 @@ class R10World:
     def life_cycle(self, store, locations):
         evidence = []
         appearance = self.command(2, "snapshot")["appearance"]
+        stats_key = f"player:{self.ids[2]}:user_stats"
+        attrs_key = f"player:{self.ids[2]}:stats"
+        original_agility = int(store.hget(attrs_key, "agility"))
+        # Con AGI 80 el defensor llega al tope de evasión por atributo. Usamos
+        # la agilidad base sólo para estos dos encuentros. El NPC conserva su
+        # cadencia, movimiento y tiradas, incluida la posibilidad de esquive.
+        death_agility = 10
         for method in ("spell", "priest"):
+            before = store.hgetall(stats_key)
+            life = int(before.get("life_id", 0))
+            deaths = int(before.get("deaths", 0))
             actual = self.encounter(
-                store, locations, "death", 2, 1, stats={2: {"min_hp": 1}}
+                store, locations, "death", 2, 1, stats={2: {"min_hp": 1}},
+                attrs={2: {"agility": death_agility}},
             )
             _, x, y = actual[2]
-            life = self.stats(store, 2).get("life_id", 0)
+            agility = int(store.hget(attrs_key, "agility"))
+            if agility != death_agility:
+                raise RuntimeError("R10: agilidad incorrecta en el encuentro con NPC")
             self.wait(
-                lambda: (
-                    store.hget(f"player:{self.ids[2]}:user_stats", "death_state")
-                    == "complete"
-                ),
+                lambda: store.hget(stats_key, "death_state") == "complete",
                 "muerte real por NPC",
             )
+            dead = store.hgetall(stats_key)
+            if (
+                int(dead["min_hp"]) != 0
+                or int(dead["life_id"]) != life
+                or int(dead["deaths"]) != deaths + 1
+                or not dead.get("death_event")
+                or dead["death_event"] == before.get("death_event")
+            ):
+                raise RuntimeError(f"R10: muerte duplicada o de otra vida antes de {method}")
             self.view(
                 2,
                 lambda v: v["hp"] == 0 and v["appearance"] != appearance,
@@ -959,7 +981,11 @@ class R10World:
                     if store.hget(k, "npc_id") == "81"
                 )
                 px, py = int(priest["x"]), int(priest["y"])
-                self.relocate(store, {2: (1, px, py - 1)}, allow_adjustment=True)
+                # El traslado al sacerdote ya requiere cerrar la segunda sesión.
+                self.relocate(
+                    store, {2: (1, px, py - 1)}, allow_adjustment=True,
+                    attrs={2: {"agility": original_agility}},
+                )
                 self.command(2, "click", x=px, y=py, double=True)
             self.wait(
                 lambda: (
@@ -968,6 +994,9 @@ class R10World:
                 ),
                 "resurrección " + method,
             )
+            revived = store.hgetall(stats_key)
+            if int(revived["deaths"]) != deaths + 1 or int(revived["life_id"]) != life + 1:
+                raise RuntimeError(f"R10: contadores inconsistentes tras resurrección {method}")
             self.view(
                 2,
                 lambda v: v["hp"] > 0 and v["appearance"] == appearance,
@@ -977,11 +1006,17 @@ class R10World:
                 {
                     "method": method,
                     "life_before": life,
-                    "life_after": life + 1,
+                    "life_after": int(revived["life_id"]),
+                    "deaths_before": deaths,
+                    "deaths_after": int(revived["deaths"]),
+                    "agility_at_encounter": agility,
                     "appearance": appearance,
                 }
             )
-        self.passed("life_cycle", "R06", resurrections=evidence)
+        restored = int(store.hget(attrs_key, "agility"))
+        if restored != original_agility:
+            raise RuntimeError("R10: no se restauró la agilidad del defensor")
+        self.passed("life_cycle", "R06", resurrections=evidence, agility_restored=restored)
 
     def jobs(self, store, locations):
         for name, skill, item in [
