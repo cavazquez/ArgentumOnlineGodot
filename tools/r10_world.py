@@ -666,6 +666,12 @@ class R10World:
                 lambda v: v["character_effects"][str(self.ids[1])]["frame"] != frame,
                 "la animación de meditación avanza en ambos clientes",
             )
+            names = [view["character_names"][str(self.ids[i])] for i in (1, 2)]
+            if not all(name["visible"] and name["text"] for name in names):
+                raise RuntimeError(f"Nombre oculto al meditar en el cliente {index}")
+            a, b = (name["bounds"] for name in names)
+            if min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1]):
+                raise RuntimeError(f"Nombres superpuestos al meditar en el cliente {index}")
             self.command(index, "capture", label="meditation-both")
         self.command(2, "logout")
         self.wait(lambda: not store.exists(f"session:{self.ids[2]}:owner"), "liberar observador")

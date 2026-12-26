@@ -65,7 +65,11 @@ func snapshot() -> Dictionary:
 		"inventory_swap_ms": inventory_swap_ms,
 		"modals": hub._VisibleModals().map(func(w): return w.name)}
 	for visible_character in screen._gameWorld.GetMapContainer()._characterCollection:
+		var label: Label = visible_character._nameLabel
+		var extent: Vector2 = visible_character.name_extent
+		var origin := label.global_position + (label.size - extent) * 0.5
 		result.character_names[str(visible_character.instanceId)] = {"text": visible_character.GetCharacterName(),
+			"bounds": [origin.x, origin.y, origin.x + extent.x, origin.y + extent.y],
 			"allowed": visible_character.showName, "visible": visible_character._nameLabel.is_visible_in_tree()}
 		result.world_characters[str(visible_character.instanceId)] = [visible_character.gridPosition.x,
 			visible_character.gridPosition.y, visible_character.renderer.body, visible_character.renderer.head]
