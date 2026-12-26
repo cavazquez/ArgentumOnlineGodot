@@ -3,7 +3,13 @@
 
 def visual_failures(row, spell):
     """Comprueba el paquete y el cuadro sobre el personaje o mascota que corresponde."""
-    if not row["cast_confirmed"] or not row["expected_fx"]:
+    if not row["cast_confirmed"]:
+        return [
+            f"rechazo con FX en {role}"
+            for role in ("caster", "peer")
+            if any(event["fx"] > 0 for event in row[role + "_fx_packets"])
+        ]
+    if not row["expected_fx"]:
         return []
     actors = (
         {int(pet["char_index"]) for pet in row["pets"]}
@@ -11,18 +17,32 @@ def visual_failures(row, spell):
         else {row["target_actor"]}
     )
 
-    def matches(event):
-        return event["fx"] == row["expected_fx"] and event["char_index"] in actors
-
+    if not actors:
+        return ["sin destinatario del FX"]
     failures = []
     for label in ("caster", "peer"):
-        if not any(matches(p) for p in row[label + "_fx_packets"]):
-            failures.append(f"FX/actor ausente en {label}")
-        if not any(
-            matches(f) and f["visible"] and f["playing"] for f in row[label + "_frames"]
-        ):
-            failures.append(f"animación ausente en {label}")
+        packets = [
+            event["char_index"] for event in row[label + "_fx_packets"]
+            if event["fx"] == row["expected_fx"] and event["loops"] == row["loops"]
+        ]
+        if sorted(packets) != sorted(actors):
+            failures.append(f"FX ausente, duplicado o mal dirigido en {label}")
+        for actor in actors:
+            frames = {
+                f["frame"] for f in row[label + "_frames"]
+                if f["fx"] == row["expected_fx"] and f["char_index"] == actor
+                and f["visible"] and f["playing"]
+            }
+            if len(frames) < 2:
+                failures.append(f"animación ausente o estática en {label} para {actor}")
     return failures
+
+
+def require_complete_effects(inventory):
+    """La campaña no admite hechizos jugables sin efecto en ninguna dirección."""
+    for direction, report in inventory.items():
+        if report["without_fx"]:
+            raise ValueError(f'{direction}: hechizos sin FX {report["without_fx"]}')
 
 
 def visual_inventory(directions, spells):

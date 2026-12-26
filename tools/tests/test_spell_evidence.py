@@ -20,15 +20,15 @@ class VisualInventoryTests(unittest.TestCase):
         ]
         self.directions = {}
         for direction in ("a-to-b", "b-to-a"):
-            cast = {"id": 1, "target_actor": 8, "cast_confirmed": True, "expected_fx": 2}
+            cast = {"id": 1, "loops": 0, "target_actor": 8, "cast_confirmed": True, "expected_fx": 2}
             for role in ("caster", "peer"):
-                event = {"fx": 2, "char_index": 8}
+                event = {"fx": 2, "loops": 0, "char_index": 8}
                 cast[role + "_fx_packets"] = [event]
-                cast[role + "_frames"] = [dict(event, visible=True, playing=True)]
+                cast[role + "_frames"] = [dict(event, visible=True, playing=True, frame=i) for i in (0, 1)]
             self.directions[direction] = [
                 cast,
                 {"id": 2, "cast_confirmed": True, "expected_fx": 0},
-                {"id": 3, "cast_confirmed": False, "expected_fx": 0},
+                {"id": 3, "cast_confirmed": False, "expected_fx": 0, "caster_fx_packets": [], "peer_fx_packets": []},
             ]
 
     def test_separates_missing_art_from_restrictions(self):
@@ -46,7 +46,31 @@ class VisualInventoryTests(unittest.TestCase):
                 frames.append(dict(frame, char_index=9))
                 with self.assertRaisesRegex(ValueError, direction + ".*" + role):
                     module.visual_inventory(self.directions, self.catalog)
-                frames[0] = frame
+                frames[-1] = frame
+
+    def test_campaign_rejects_missing_effect_and_animated_rejection(self):
+        with self.assertRaisesRegex(ValueError, "sin FX"):
+            module.require_complete_effects(module.visual_inventory(self.directions, self.catalog))
+        self.directions["a-to-b"][-1]["peer_fx_packets"].append({"fx": 3})
+        with self.assertRaisesRegex(ValueError, "rechazo con FX en peer"):
+            module.visual_inventory(self.directions, self.catalog)
+
+    def test_summon_needs_each_actor_once_and_moving_in_both_views(self):
+        cast = self.directions["a-to-b"][0]
+        spell = {"invokes": True}
+        cast["pets"] = [{"char_index": "8"}, {"char_index": "9"}]
+        self.assertTrue(module.visual_failures(cast, spell))
+        for role in ("caster", "peer"):
+            packets = cast[role + "_fx_packets"]
+            frames = cast[role + "_frames"]
+            packets.append(dict(packets[0], char_index=9))
+            frames.extend([dict(frame, char_index=9) for frame in frames])
+        self.assertFalse(module.visual_failures(cast, spell))
+        packets.append(packets[0])
+        self.assertTrue(module.visual_failures(cast, spell))
+        packets.pop()
+        frames[-1]["frame"] = 0
+        self.assertTrue(module.visual_failures(cast, spell))
 
     def test_false_success_and_repeated_id_fail(self):
         rows = self.directions["b-to-a"]

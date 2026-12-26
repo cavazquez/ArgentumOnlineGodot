@@ -9,7 +9,18 @@ func _ready() -> void:
 	animation_finished.connect(_on_animation_finished)
 
 
+# Un destello de desaparición queda en el mapa donde se inició.
+func anchor_in_place() -> void:
+	if top_level or effect_id <= 0 or effect_loops == Consts.InfiniteLoops:
+		return
+	var origin := global_transform
+	top_level = true
+	global_transform = origin
+
 func play_effect(id:int, loops:int) -> void:
+	stop()
+	top_level = false
+	position = Vector2.ZERO
 	effect_id = id
 	effect_loops = loops
 	
@@ -28,6 +39,8 @@ func stop_effect() -> void:
 	var was_active := effect_id > 0
 	stop()
 	
+	top_level = false
+	position = Vector2.ZERO
 	effect_id = 0
 	effect_loops = 0
 	visible = false

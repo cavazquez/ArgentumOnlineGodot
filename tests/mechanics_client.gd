@@ -91,13 +91,17 @@ func _observe() -> void:
 		if seen.has(key):
 			continue
 		seen[key] = true
-		frames.append({"label": capture_label, "char_index": actor.instanceId, "fx": effect.effect_id, "frame": effect.frame, "visible": effect.visible, "playing": effect.is_playing(), "resource": effect.sprite_frames.resource_path})
+		frames.append({"label": capture_label, "char_index": actor.instanceId, "fx": effect.effect_id, "frame": effect.frame, "visible": effect.is_visible_in_tree(), "playing": effect.is_playing(), "resource": effect.sprite_frames.resource_path})
 		var image_key := "image:" + capture_label
-		if capture_label.begins_with("login-") and actor.instanceId == capture_actor and effect.effect_id == 1 and not seen.has(image_key):
+		if seen.has(image_key): continue
+		var login: bool = capture_label.begins_with("login-") and actor.instanceId == capture_actor and effect.effect_id == 1
+		var spell: bool = capture_label.begins_with("spell-") and effect.frame > 0 and packets.any(
+			func(p): return p.kind == "fx" and p.char_index == actor.instanceId and p.fx == effect.effect_id)
+		if login or spell:
 			seen[image_key] = true
-			_capture_login_effect.call_deferred(capture_label)
+			_capture_effect.call_deferred(capture_label)
 
-func _capture_login_effect(label: String) -> void:
+func _capture_effect(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	var path := OS.get_environment("PYAO_TEST_SCREENSHOT")
 	if not path.is_empty() and DisplayServer.get_name() != "headless":

@@ -100,6 +100,8 @@ func SetCharacterInvisible(v:bool) -> void:
 	if _spawn_fade != null: _spawn_fade.kill()
 	renderer.modulate.a = 1.0
 	renderer.visible = not v
+	if v and effect:
+		effect.anchor_in_place()
 	_update_name_visibility()
 
 func FadeIn() -> void:

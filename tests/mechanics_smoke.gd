@@ -159,6 +159,22 @@ func _run() -> void:
 	npc.instanceId = 10001
 	npc.position = Vector2(64, 64)
 	map.AddCharacter(npc)
+	# El cambio de visibilidad y el efecto pueden llegar en cualquier orden.
+	for hidden_first in [true, false]:
+		npc.SetCharacterInvisible(hidden_first)
+		world.PlayCharacterEffect(10001, 28, 0)
+		var start: Vector2 = npc.effect.global_position
+		npc.SetCharacterInvisible(true)
+		npc.position.x += 32
+		_check(npc.effect.global_position == start and npc.effect.is_visible_in_tree(), "El destello sigue al invisible o desaparece")
+		npc.effect._on_animation_finished()
+		_check(not npc.effect.visible and not npc.effect.top_level, "El destello no termina")
+		npc.SetCharacterInvisible(false)
+		world.PlayCharacterEffect(10001, 2, 2)
+		var offset: Vector2 = npc.effect.position
+		npc.position.x += 32
+		_check(npc.effect.global_position == npc.global_position + offset and offset.x == 0, "El efecto siguiente quedó anclado")
+		npc.effect.stop_effect()
 	var move_screen := GameScreen.new()
 	move_screen._gameWorld = world
 	npc.gridPosition = Vector2i(50, 50)

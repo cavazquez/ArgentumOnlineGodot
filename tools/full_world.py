@@ -16,7 +16,7 @@ import secrets
 
 from r10_world import R10World
 from full_evidence import acceptance
-from spell_evidence import visual_inventory
+from spell_evidence import require_complete_effects, visual_inventory
 from skills_world import (
     MechanicsWorld as SkillsWorld,
     prepare_fixture as skills_fixture,
@@ -301,9 +301,11 @@ class FullWorld(SkillsWorld):
                     self._reverse = False
                     self.ids = {1: self.ids[2], 2: self.ids[1]}
                     self.names = list(reversed(self.names))
+            inventory = visual_inventory(directions, SPELLS)
             (self.output / "spells-effects.json").write_text(
-                json.dumps(visual_inventory(directions, SPELLS), ensure_ascii=False, indent=2) + "\n"
+                json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
             )
+            require_complete_effects(inventory)
             self.base = {1: (2, x + 4, y), 2: (2, x + 4, y + 2)}
             self.reset(store)
             saved = {
