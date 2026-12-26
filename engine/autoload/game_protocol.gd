@@ -225,15 +225,17 @@ static func WriteCommerceSell(slot:int, quantity:int) -> void:
 	_writer.put_u8(slot)
 	_writer.put_16(quantity) 
 
-static func WriteCommerceBuy(slot:int, quantity:int) -> void:
-	if not _valid_fields(40, {"slot": slot, "quantity": quantity}):
+static func WriteCommerceBuy(slot: int, quantity: int, item_id: int, unit_price: int) -> void:
+	if not _valid_fields(40, {"slot": slot, "quantity": quantity, "item_id": item_id, "unit_price": unit_price}):
 		return
 	if not _can_write(Enums.ClientPacketID.CommerceBuy):
 		return
 	_log_outgoing_packet("CommerceBuy", "slot: " + str(slot) + ", quantity: " + str(quantity))
-	_writer.put_u8(Enums.ClientPacketID.CommerceBuy) 
+	_writer.put_u8(Enums.ClientPacketID.CommerceBuy)
 	_writer.put_u8(slot)
-	_writer.put_16(quantity) 
+	_writer.put_16(quantity)
+	_writer.put_16(item_id)
+	_writer.put_32(unit_price)
 
 static func WriteCommerceStart() -> void:
 	if not _can_write(Enums.ClientPacketID.CommerceStart):
