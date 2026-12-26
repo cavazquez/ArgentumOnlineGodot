@@ -1,4 +1,5 @@
 import importlib.util
+import ssl
 import unittest
 from pathlib import Path
 
@@ -34,6 +35,20 @@ class TimedRedisTests(unittest.TestCase):
             probe.TimedRedis(Client(), rows).ping()
         self.assertFalse(rows[0]["ok"])
         self.assertEqual(rows[0]["error"], "TimeoutError")
+
+    def test_tls_failure_preserves_the_reason_and_blocks_the_snapshot(self):
+        def reject():
+            error = ssl.SSLCertVerificationError()
+            error.verify_code, error.verify_message = 85, "Missing Authority Key Identifier"
+            raise error
+
+        observation = probe.SnapshotObservation(None)
+        self.assertFalse(observation.sample("tls_game_ping", reject))
+        detail = observation.data["tls_game_ping"][0]
+        self.assertEqual(detail["verify_code"], 85)
+        self.assertEqual(detail["verify_message"], "Missing Authority Key Identifier")
+        with self.assertRaisesRegex(RuntimeError, "tls_game_ping"):
+            observation.require_probes()
 
     def test_only_probes_started_after_save_count_as_post_copy(self):
         observation = probe.SnapshotObservation(None)
