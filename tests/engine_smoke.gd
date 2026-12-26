@@ -15,6 +15,40 @@ func _check(condition: bool, message: String) -> void:
 		_failed = true
 		push_error(message)
 
+func _check_window_shortcut(guild: GuildFoundationWindow) -> void:
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_ENTER
+	key.keycode = KEY_ENTER
+	key.alt_pressed = true
+	key.pressed = true
+	_check(key.is_action_pressed("ui_toggle_fullscreen"), "Falta el atajo de ventana de 4.8")
+	_check(key.is_action_pressed("Talk"), "El ensayo debe cubrir la coincidencia con el chat")
+	var activations := []
+	var slot: InventorySlot = load("res://ui/hub/inventory_slot.tscn").instantiate()
+	add_child(slot)
+	slot.activated.connect(func(): activations.append(true))
+	slot.grab_focus()
+	_check(slot.has_focus(), "El inventario no recibió foco")
+	await get_tree().process_frame
+	get_viewport().push_input(key)
+	_check(activations.is_empty(), "Pantalla completa llegó al inventario")
+	await get_tree().process_frame
+	key.alt_pressed = false
+	get_viewport().push_input(key)
+	_check(activations.size() == 1, "Enter dejó de activar el inventario")
+	slot.release_focus()
+	slot.free()
+	key.alt_pressed = true
+	var submissions := []
+	guild.next_pressed.connect(func(_clan: String, _url: String): submissions.append(true))
+	guild._clan_name_edit.text = "Prueba"
+	guild._on_edit_gui_input(key, guild._url_edit)
+	_check(submissions.is_empty(), "Pantalla completa confirmó el formulario de clan")
+	key.alt_pressed = false
+	guild._on_edit_gui_input(key, guild._url_edit)
+	_check(submissions.size() == 1, "Enter dejó de confirmar el formulario de clan")
+	_check(ProjectSettings.get_setting("input_devices/joypads/ignore_joypad_on_unfocused_application") == true, "Un mando actúa en la ventana sin foco")
+
 func _run() -> void:
 	await get_tree().process_frame
 	var version := Engine.get_version_info()
@@ -48,6 +82,8 @@ func _run() -> void:
 	var guild = load("res://ui/hub/guild_foundation_window.tscn").instantiate()
 	get_tree().root.add_child(guild)
 	_check(guild.get_node("VBox/FormContainer/ClanNameEdit") is LineEdit, "La escena de clan tiene una jerarquía inválida")
+	guild.hide()
+	await _check_window_shortcut(guild)
 	guild.queue_free()
 	await get_tree().process_frame
 	var world = load("res://engine/map_container.tscn").instantiate()

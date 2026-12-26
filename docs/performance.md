@@ -19,7 +19,7 @@ En la fixture de 5.000 nodos sintéticos, buscar el último ID pasó de 122,96 a
 fixture sube de 18,35 a 35,34 MB, incluyendo diccionarios de referencia. No mide
 renderizar 5.000 personajes ni la capacidad de 5.000 conexiones.
 
-Ejecutar `tests/structure_benchmark.tscn` con Godot 4.7.2 y
+Ejecutar `tests/structure_benchmark.tscn` con Godot 4.8 y
 `PYAO_STRUCTURE_OUTPUT=/ruta/resultado.json`. Headless mide índices y memoria;
 la ejecución gráfica agrega carga/caché de mapas. Los percentiles se conservan
 como evidencia, sin umbrales inestables de tiempo en CI.
