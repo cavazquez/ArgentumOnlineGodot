@@ -2,6 +2,112 @@ extends Node
 
 var _failed := false
 
+class GamepadHub extends HubController:
+	var attacks := 0
+	var exits := 0
+	func _ready() -> void:
+		set_process(false)
+		_gameContext = GameContext.new()
+	func _attack() -> void:
+		attacks += 1
+	func _exit_game() -> void:
+		exits += 1
+
+func _test_controller() -> void:
+	var game: GameScreen = load("res://screens/game_screen.tscn").instantiate()
+	var root := game._gameInput
+	var line := root._consoleInputLineEdit
+	root.owner = null
+	game.remove_child(root)
+	root.set_script(GamepadHub)
+	var hub := root as GamepadHub
+	hub._consoleInputLineEdit = line
+	add_child(hub)
+	game.free()
+	line.hide()
+	var button := InputEventJoypadButton.new()
+	button.button_index = JOY_BUTTON_X
+	button.device = 0
+	_check(InputBindings.assign(&"Attack", button) == OK, "No se pudo asignar el botón")
+	InputBindings.reload_profile()
+	get_viewport().gui_release_focus()
+	button.pressed = true
+	get_viewport().push_input(button)
+	get_viewport().push_input(button)
+	_check(hub.attacks == 1, "Ataque de botón ausente o repetido")
+	hub.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	button.pressed = false
+	get_viewport().push_input(button)
+	button.pressed = true
+	get_viewport().push_input(button)
+	hub.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	get_viewport().push_input(button)
+	_check(hub.attacks == 1, "Ataque sin foco o al recuperar el foco con el botón sostenido")
+	for block in ["chat", "capture", "trade", "modal"]:
+		button.pressed = false
+		get_viewport().push_input(button)
+		var dialog := Window.new()
+		dialog.visible = block == "modal"
+		hub.add_child(dialog)
+		line.visible = block == "chat"
+		InputBindings.capturing = block == "capture"
+		hub._gameContext.trading = block == "trade"
+		button.pressed = true
+		get_viewport().push_input(button)
+		_check(hub.attacks == 1, "Ataque recibido durante " + block)
+		dialog.free()
+	line.hide()
+	InputBindings.capturing = false
+	hub._gameContext.trading = false
+	button.pressed = false
+	get_viewport().push_input(button)
+	button.pressed = true
+	get_viewport().push_input(button)
+	_check(hub.attacks == 2, "El control no se rearmó")
+	var axis := InputEventJoypadMotion.new()
+	axis.device = 0
+	axis.axis = JOY_AXIS_RIGHT_X
+	var controls := ControlsWindow.new()
+	add_child(controls)
+	controls._action = &"Attack"
+	InputBindings.capturing = true
+	axis.axis_value = -0.1
+	controls._input(axis)
+	_check(InputBindings.capturing, "La zona muerta interrumpe la captura")
+	axis.axis_value = -0.72
+	controls._input(axis)
+	var assigned := InputMap.action_get_events(&"Attack")
+	_check(not InputBindings.capturing and assigned[0] is InputEventJoypadMotion and assigned[0].axis_value == -1.0 and is_equal_approx(axis.axis_value, -0.72), "Captura de eje negativo no normalizada")
+	controls.free()
+	axis.axis_value = 1.0
+	_check(InputBindings.assign(&"Attack", axis) == OK, "No se pudo asignar el eje")
+	InputBindings.reload_profile()
+	for value in [0.18, 0.4, -1.0, 0.0]:
+		axis.axis_value = value
+		get_viewport().push_input(axis)
+	_check(hub.attacks == 2, "El eje opuesto o la zona muerta activaron ataque")
+	for value in [0.9, 0.85, 0.4, 0.55, 0.15, 1.0]:
+		axis.axis_value = value
+		get_viewport().push_input(axis)
+	_check(hub.attacks == 4, "El eje repite por fluctuaciones o no se rearma")
+	var keyboard: InputEventKey = InputMap.action_get_events("Attack").back().duplicate()
+	keyboard.pressed = true
+	get_viewport().push_input(keyboard)
+	_check(hub.attacks == 5, "Se perdió el ataque con teclado")
+	InputBindings.restore(&"Attack")
+	button.pressed = false
+	get_viewport().push_input(button)
+	InputBindings.assign(&"ExitGame", button)
+	button.pressed = true
+	get_viewport().push_input(button)
+	_check(hub.exits == 0, "Salió antes de soltar el botón")
+	button.pressed = false
+	get_viewport().push_input(button)
+	get_viewport().push_input(button)
+	_check(hub.exits == 1, "No se admitió exactamente una salida")
+	InputBindings.restore(&"ExitGame")
+	hub.free()
+
 func _check(ok: bool, message: String) -> void:
 	if not ok:
 		_failed = true
@@ -48,6 +154,7 @@ func _run() -> void:
 	ping_game._HandlePong(8051)
 	_check(Global.pingStatus == "Sin respuesta", "Pong sin petición actualizó la UI")
 	ping_game.free()
+	_test_controller()
 	# Reasignar un dispositivo conserva los demás, y restaurar recupera el preset.
 	var original := InputMap.action_get_events(&"Attack").duplicate(true)
 	var joy := InputEventJoypadButton.new()
@@ -126,21 +233,28 @@ func _run() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("foreign", "keep", 99)
 	cfg.set_value("audio", "volume_db", -7.5)
+	cfg.set_value("audio", "music_volume", 0.45)
 	cfg.set_value("ui", "use_custom_cursor", true)
 	cfg.set_value("ui", "console_font_size", 99)
 	cfg.save("user://options.cfg")
 	Global._ready()
 	_check(Global.consoleFontSize == 24 and Global.useCustomCursor, "No se normalizó la preferencia anterior")
+	_check(Global.effectsVolume == 1.0 and Global.interfaceVolume == 1.0 and is_equal_approx(Global.musicVolume, 0.45), "Preferencias de audio incompatibles con el perfil anterior")
+	Global.effectsVolume = 0.25
+	Global.interfaceVolume = 0.75
 	Global.nameFontSize = 18
 	Global.showNames = false
 	Global.showFPS = true
 	_check(not character._nameLabel.visible and character._nameLabel.get_theme_font_size("font_size") == 18, "Las preferencias no llegaron al personaje existente")
 	_check(Global.save_preferences() == OK, "No se guardaron preferencias")
+	Global.effectsVolume = 0.0
+	Global.interfaceVolume = 0.0
 	Global.nameFontSize = 12
 	Global.showNames = true
 	Global._ready()
 	cfg.load("user://options.cfg")
 	_check(Global.nameFontSize == 18 and not Global.showNames and Global.showFPS, "Reiniciar perdió las preferencias visuales")
+	_check(Global.effectsVolume == 0.25 and Global.interfaceVolume == 0.75 and is_equal_approx(Global.musicVolume, 0.45), "No se restauraron los tres canales de audio")
 	_check(cfg.get_value("foreign", "keep") == 99 and cfg.get_value("audio", "volume_db") == -7.5, "La migración perdió claves o volumen anteriores")
 	var newcomer: Character = load("res://engine/character/character.tscn").instantiate()
 	add_child(newcomer)
