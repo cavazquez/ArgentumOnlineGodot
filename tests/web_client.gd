@@ -7,8 +7,8 @@ var context: Dictionary
 func report(value: Dictionary) -> void:
 	JavaScriptBridge.eval("window.PYAO_PROOF = " + JSON.stringify(value), true)
 
-func wait_for(predicate: Callable, label: String) -> bool:
-	var until := Time.get_ticks_msec() + 30000
+func wait_for(predicate: Callable, label: String, seconds: int = 30) -> bool:
+	var until := Time.get_ticks_msec() + seconds * 1000
 	while not predicate.call():
 		if Time.get_ticks_msec() > until:
 			report({"passed": false, "error": label})
@@ -16,8 +16,34 @@ func wait_for(predicate: Callable, label: String) -> bool:
 		await get_tree().process_frame
 	return true
 
+func wait_command(label: String) -> Dictionary:
+	# El primer cliente permanece conectado mientras inicia el segundo.
+	if not await wait_for(func(): return JavaScriptBridge.eval("!!window.PYAO_COMMAND", true), label, 300):
+		return {}
+	var raw: Variant = JavaScriptBridge.eval("JSON.stringify(window.PYAO_COMMAND)", true)
+	JavaScriptBridge.eval("delete window.PYAO_COMMAND", true)
+	return JSON.parse_string(str(raw))
+
+func check_music(track: int, stage: String) -> bool:
+	if not await wait_for(func(): return AudioPlaybackProbe.music_playing(track), "Ogg en bucle: " + stage):
+		return false
+	var player := AudioManager._music
+	var initial := player.get_playback_position()
+	if not await wait_for(func(): return is_instance_valid(player) and player.get_playback_position() > initial, "Avance de música: " + stage):
+		return false
+	var count := 0
+	for child in AudioManager.get_children():
+		if child is AudioStreamPlayer and child.stream is AudioStreamOggVorbis and child.playing:
+			count += 1
+	if count != 1 or player != AudioManager._music or not AudioPlaybackProbe.music_playing(track):
+		report({"passed": false, "error": "Música duplicada o interrumpida: " + stage, "players": count})
+		return false
+	return true
+
 func preferences() -> bool:
 	Global.dialogFontSize = 14
+	Global.effectsVolume = 0.8
+	Global.interfaceVolume = 0.4
 	if Global.save_preferences() != OK: return false
 	var config := ConfigFile.new()
 	WebPreferences.load_config(config, "user://options.cfg")
@@ -36,7 +62,13 @@ func preferences() -> bool:
 func persisted() -> bool:
 	var config := ConfigFile.new()
 	var loaded := WebPreferences.load_config(config, "user://options.cfg")
-	return loaded == OK and Global.dialogFontSize == 14 and SavedCredentials.load_username() == context.username and InputBindings.encode(InputMap.action_get_events(&"Attack")[0]).get("physical") == KEY_F8 and config.get_value("future", "unknown_option") == "preserved"
+	return (
+		loaded == OK and Global.dialogFontSize == 14
+		and is_equal_approx(Global.effectsVolume, 0.8) and is_equal_approx(Global.interfaceVolume, 0.4)
+		and SavedCredentials.load_username() == context.username
+		and InputBindings.encode(InputMap.action_get_events(&"Attack")[0]).get("physical") == KEY_F8
+		and config.get_value("future", "unknown_option") == "preserved"
+	)
 
 func _ready() -> void:
 	await get_tree().process_frame
@@ -48,7 +80,8 @@ func _ready() -> void:
 	context = parsed
 	WebPreferences.select_endpoint(context.endpoint)
 	if context.get("mode") == "persistence":
-		report({"passed": persisted(), "preferences": persisted(), "reloaded": true})
+		var restored := persisted()
+		report({"passed": restored, "phase": "reload", "preferences": restored, "reloaded": true})
 		return
 	if context.get("mode") == "storage_blocked":
 		Global.dialogFontSize = 14
@@ -57,7 +90,10 @@ func _ready() -> void:
 		report({"passed": saved and Global.dialogFontSize == 14 and not WebPreferences.last_error.is_empty(), "session_fallback": saved, "visible_warning": not WebPreferences.last_error.is_empty()})
 		return
 	JavaScriptBridge.eval("window.PYAO_AUDIO_READY = true", true)
-	if not await wait_for(func(): return JavaScriptBridge.eval("window.PYAO_AUDIO_CLICKED === true", true), "Gesto real para iniciar audio web"): return
+	if not await wait_for(func(): return JavaScriptBridge.eval("navigator.userActivation.hasBeenActive", true), "Gesto real para iniciar audio web"): return
+	if not await check_music(AudioManager.INTRO_TRACK, "primera interacción"): return
+	var signup := await wait_command("Alta")
+	if signup.is_empty(): return
 	var login := ScreenController.currentScreen
 	login.get_node("%Ip").text = context.endpoint
 	login.get_node("%CaPath").text = ""
@@ -67,8 +103,9 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var creation := ScreenController.currentScreen
 	creation._usernameLineEdit.text = context.username
-	creation._passwordLineEdit.text = context.password
-	creation._confirmPasswordLineEdit.text = context.password
+	creation._passwordLineEdit.text = signup.password
+	creation._confirmPasswordLineEdit.text = signup.password
+	signup.clear()
 	creation._emailLineEdit.text = "browser@example.invalid"
 	creation._classOptionButton.select(0)
 	creation._raceOptionButton.select(0)
@@ -80,8 +117,6 @@ func _ready() -> void:
 	creation._submitButton.pressed.emit()
 	await get_tree().create_timer(2.0).timeout
 	ClientInterface.set_process(true)
-	context.erase("password")
-	JavaScriptBridge.eval("delete window.PYAO_TEST_CONTEXT.password", true)
 	if not await wait_for(func(): return ScreenController.currentScreen is GameScreen, "Login por WSS"): return
 	var game := ScreenController.currentScreen as GameScreen
 	if not await wait_for(func(): return game._gameContext.player_map > 0 and game._gameWorld.GetCharacter(game._mainCharacterInstanceId) != null and game._gameContext.playerInventory.GetSlot(0).quantity > 0, "Mapa e inventario web"):
@@ -90,6 +125,7 @@ func _ready() -> void:
 		report({"passed": false, "error": "Mapa e inventario web", "map": game._gameContext.player_map, "actor_id": game._mainCharacterInstanceId, "actor_present": game._gameWorld.GetCharacter(game._mainCharacterInstanceId) != null, "quantities": quantities})
 		return
 	var actor = game._gameWorld.GetCharacter(game._mainCharacterInstanceId)
+	if not await check_music(int(context.track), "primer mapa"): return
 	var before: Vector2i = actor.gridPosition
 	for action in ["ui_right", "ui_down", "ui_left", "ui_up"]:
 		Input.action_press(action)
@@ -103,4 +139,65 @@ func _ready() -> void:
 	await RenderingServer.frame_post_draw
 	var rendered := get_viewport().get_texture().get_image().get_width() >= 640
 	var secure := ClientInterface._websocket != null and ClientInterface.IsConnected()
-	report({"passed": secure and saved and movement and audio and rendered, "login": secure, "preferences": saved, "input": movement, "audio": audio, "audio_driver": AudioServer.get_driver_name(), "user_activation": JavaScriptBridge.eval("navigator.userActivation.hasBeenActive", true), "rendering": rendered, "wss": secure, "map": game._gameContext.player_map, "slots": game._gameInput._inventoryContainer.get_child_count(), "profile": ClientInterface.local_character_key(context.username)})
+	var passed := secure and saved and movement and audio and rendered
+	report({
+		"passed": passed, "phase": "entered", "login": secure, "preferences": saved,
+		"input": movement, "audio": audio, "audio_driver": AudioServer.get_driver_name(),
+		"user_activation": JavaScriptBridge.eval("navigator.userActivation.hasBeenActive", true),
+		"intro": AudioManager.INTRO_TRACK, "music": AudioManager._track, "rendering": rendered,
+		"wss": secure, "map": game._gameContext.player_map,
+		"slots": game._gameInput._inventoryContainer.get_child_count(),
+		"profile": ClientInterface.local_character_key(context.username)
+	})
+	if not passed or not await exchange(game): return
+	if context.reconnect:
+		await reconnect()
+
+func exchange(game: GameScreen) -> bool:
+	var pair := await wait_command("Segundo jugador")
+	if pair.is_empty(): return false
+	var entry := game._gameInput._consoleInputLineEdit
+	entry.show()
+	entry.grab_focus()
+	entry.text = "\\%s %s" % [pair.peer, pair.message]
+	entry.text_submitted.emit(entry.text)
+	var console := game._gameInput._consoleRichTextLabel
+	# El servidor devuelve un eco al emisor. Exigimos el mensaje único del otro.
+	if not await wait_for(func(): return console.get_parsed_text().contains(pair.expected), "Susurro del otro navegador", 90):
+		return false
+	report({"passed": ClientInterface.IsConnected(), "phase": "chat", "received": pair.expected})
+	return true
+
+func reconnect() -> void:
+	if (await wait_command("Desconexión")).is_empty(): return
+	ClientInterface.DisconnectFromHost()
+	if not await check_music(AudioManager.INTRO_TRACK, "volver al login"): return
+	report({"passed": not ClientInterface.IsConnected(), "phase": "offline", "intro": AudioManager._track})
+	var route := await wait_command("Reconexión")
+	if route.is_empty(): return
+	var login := ScreenController.currentScreen
+	login.get_node("%Ip").text = context.endpoint
+	login.get_node("%CaPath").text = ""
+	login._loginPanel.get_node("%Username").text = context.username
+	login._loginPanel.get_node("%Password").text = route.password
+	route.erase("password")
+	login._loginPanel.get_node("%RememberUsername").button_pressed = true
+	login._loginPanel.get_node("%Submit").pressed.emit()
+	if not await wait_for(func(): return ScreenController.currentScreen is GameScreen, "Reconexión WSS"): return
+	var game := ScreenController.currentScreen as GameScreen
+	var start := Vector2i(int(route.x), int(route.y))
+	if not await wait_for(func():
+		var actor := game._gameWorld.GetCharacter(game._mainCharacterInstanceId)
+		return game._map_ready and game._gameContext.player_map == route.map and actor != null and actor.gridPosition == start,
+		"Llegada al portal"): return
+	if not await check_music(int(context.track), "reconexión"): return
+	get_viewport().gui_release_focus()
+	Input.action_press(route.action)
+	await get_tree().create_timer(0.15).timeout
+	Input.action_release(route.action)
+	if not await wait_for(func(): return game._map_ready and game._gameContext.player_map == route.destination, "Cambio de mapa"): return
+	if not await check_music(int(route.track), "nuevo mapa"): return
+	report({
+		"passed": ClientInterface._websocket != null and ClientInterface.IsConnected(), "phase": "portal",
+		"reconnected_music": context.track, "map": game._gameContext.player_map, "music": AudioManager._track
+	})
