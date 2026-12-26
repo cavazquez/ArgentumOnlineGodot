@@ -92,6 +92,7 @@ func _run() -> void:
 	world.LoadMap(1)
 	_check(world._tiles.size() == 10000, "El mapa 1 no conserva 100x100 tiles")
 	_check(world._view != null, "No se creó la vista del mapa")
+	_check_map_cache(world)
 	world.LoadMap(34)
 	_check(world._view != null, "No se pudo cambiar a Nix")
 	world.queue_free()
@@ -121,3 +122,45 @@ func _run() -> void:
 	await get_tree().process_frame
 	print("ENGINE_SMOKE: ", "FAIL" if _failed else "PASS", " (login, creación, mapas, inventario y shaders)")
 	get_tree().quit(1 if _failed else 0)
+
+func _check_map_cache(world: MapContainer) -> void:
+	var cache := world._cache
+	var topology: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://protocol/world-topology.json"))
+	var pairs := 0
+	var crowded := 0
+	for id in range(1, 291):
+		var expected: Array[int] = []
+		for edge in topology.edges:
+			if int(edge.from) == id and edge.kind != "teleport" and not expected.has(int(edge.to)):
+				expected.append(int(edge.to))
+		var ids := cache.neighbours(id)
+		_check(ids == expected, "Vecinos incorrectos del mapa %d" % id)
+		pairs += ids.size()
+		if ids.size() > cache.MAX_VIEWS: crowded += 1
+		ids.clear()
+		_check(cache.neighbours(id) == expected, "Se mutó el índice compartido")
+	_check(pairs == 748 and crowded == 98, "Cambió la cobertura de la topología")
+	var actor: Character = GameWorld.CharacterScene.instantiate()
+	actor.instanceId = 1
+	world.AddCharacter(actor)
+	actor.gridPosition = Vector2i(91, 50)
+	_check(cache._queue == [2, 5, 8], "Un personaje remoto cambió la precarga")
+	actor.SetAsPlayer()
+	world.PrioritizePlayer(actor)
+	_check(cache._queue[0] == 11, "La salida este debe precargar primero el mapa 11")
+	for count in range(1, 4):
+		cache._process(0)
+		var status := cache.snapshot()
+		_check(status.views == count and status.preloads == count, "Se debe cargar una sola vista por cuadro")
+		_check(status.views <= 3 and status.estimated_bytes <= 67108864, "Se excedió el presupuesto de la caché")
+	actor.gridPosition = Vector2i(10, 50)
+	_check(cache._queue == [8] and not cache._views.has(11), "La salida oeste debe reemplazar la este")
+	actor.gridPosition = Vector2i(91, 50)
+	_check(cache._queue == [11], "Quedó una precarga obsoleta al cambiar de dirección")
+	cache._process(0)
+	var original := world.GetTile(47, 64)
+	world.SetTile(47, 64, original ^ Enums.TileState.Blocked)
+	_check(world._view.get_meta("data")[6447] == original, "Se modificó el terreno compartido")
+	_check(world.LoadMap(11) and world.LoadMap(1), "No se pudo regresar por el borde este")
+	_check(cache.snapshot().hits == 2, "Se perdieron vistas vecinas al cambiar de mapa")
+	_check(world.GetTile(47, 64) == original, "Se reutilizó un estado dinámico de una visita anterior")

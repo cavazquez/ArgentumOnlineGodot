@@ -40,11 +40,18 @@ func LoadMap(id:int) -> bool:
 		var scene := load(path) as PackedScene
 		if scene == null: return false
 		next_view = scene.instantiate()
+	# El importador ya incorporó la máscara de agua. La copia aísla puertas
+	# y cambios dinámicos de los metadatos que conserva la vista en caché.
+	var terrain: Variant = next_view.get_meta("data", null)
+	if not terrain is PackedByteArray or terrain.size() != 10000:
+		next_view.free()
+		push_error("Terreno de mapa inválido: %d" % id)
+		return false
 	_DeleteEntities()
 	if _view: _cache.keep(_map_id, _view)
 	_view = next_view
 	_map_id = id
-	_tiles = GameAssets.ApplyWaterMask(id, _view.get_meta("data"))
+	_tiles = terrain.duplicate()
 	%MapView.add_child(_view)
 	_ClearBakedDoors(id)
 	_cache.schedule(id)
@@ -81,6 +88,9 @@ func BlockTile(x:int, y:int) -> void:
 func UnblockTile (x:int, y:int) -> void:
 	var tile = GetTile(x, y) & ~Enums.TileState.Blocked
 	SetTile(x, y, tile) 
+
+func PrioritizePlayer(character: Character) -> void:
+	if character.IsPlayer(): _cache.prioritize(_map_id, character.gridPosition)
 
 func AddCharacter(character:Character) -> void:
 	_TrackCharacter(character)
@@ -156,6 +166,7 @@ func _RemoveCharacterPosition(character: Character, previous: Vector2i) -> void:
 func _CharacterPositionChanged(character: Character, previous: Vector2i) -> void:
 	_RemoveCharacterPosition(character, previous)
 	_AddCharacterPosition(character)
+	PrioritizePlayer(character)
 
 func _CharacterIdChanged(character: Character, previous: int) -> void:
 	if _characters_by_id.get(previous) == character:
