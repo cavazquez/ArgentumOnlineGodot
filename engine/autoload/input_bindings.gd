@@ -7,6 +7,12 @@ const LABELS := {"EquipObject":"Equipar objeto", "UseObject":"Usar objeto", "Pic
 var defaults := {}
 var capturing := false
 
+func _input(event: InputEvent) -> void:
+	# Godot 4.8 ya alternó la ventana antes de enviar el evento al juego.
+	# Reservar el atajo también cuando el foco lo tiene un control de la UI.
+	if event is InputEventKey and event.is_action_pressed("ui_toggle_fullscreen", true):
+		get_viewport().set_input_as_handled()
+
 func label(action: StringName) -> String:
 	return LABELS.get(String(action), String(action))
 

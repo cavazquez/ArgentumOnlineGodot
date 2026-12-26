@@ -214,31 +214,8 @@ def main():
         secret = work / "redis-password"
         shutil.copyfile(sandbox.password_file, secret)
         secret.chmod(0o600)
-        cert, key = work / "test.crt", work / "test.key"
-        subprocess.run(
-            [
-                "openssl",
-                "req",
-                "-x509",
-                "-newkey",
-                "rsa:2048",
-                "-nodes",
-                "-days",
-                "1",
-                "-subj",
-                "/CN=localhost",
-                "-addext",
-                "subjectAltName=DNS:localhost,IP:127.0.0.1",
-                "-keyout",
-                str(key),
-                "-out",
-                str(cert),
-            ],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        key.chmod(0o600)
+        from fixture_tls import local_certificates
+        cert, server_cert, key = local_certificates(work)
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
@@ -269,7 +246,7 @@ def main():
                             str(port),
                             "--ssl",
                             "--ssl-cert",
-                            str(cert),
+                            str(server_cert),
                             "--ssl-key",
                             str(key),
                         ],

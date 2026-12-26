@@ -525,30 +525,8 @@ def worker(args):
         from r10_world import R10World, acceptance, prepare_fixture
 
     scenario_data, locations = prepare_fixture(work, output)
-    certificate, key = work / "test-ca.crt", work / "test-key.pem"
-    run(
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-days",
-            "1",
-            "-subj",
-            "/CN=127.0.0.1",
-            "-addext",
-            "subjectAltName=IP:127.0.0.1,DNS:localhost",
-            "-keyout",
-            str(key),
-            "-out",
-            str(certificate),
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    key.chmod(0o600)
+    from fixture_tls import local_certificates
+    certificate, server_cert, key = local_certificates(work)
     fixture = (
         NativeRedis(args.redis_runtime, work, output) if args.redis_runtime else RedisSandbox()
     )
@@ -604,7 +582,7 @@ def worker(args):
                 str(endpoint),
                 "--ssl",
                 "--ssl-cert",
-                str(certificate),
+                str(server_cert),
                 "--ssl-key",
                 str(key),
             ],

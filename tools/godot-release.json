@@ -1,30 +1,34 @@
 {
-  "version": "4.7.2",
+  "version": "4.8",
   "status": "stable",
-  "editor_version": "4.7.2.stable.official.ed1daf0bf",
-  "template_version": "4.7.2.stable",
-  "release": "https://godotengine.org/download/archive/4.7.2-stable/",
+  "editor_version": "4.8.stable.official.6b1d9928d",
+  "template_version": "4.8.stable",
+  "release": "https://godotengine.org/download/archive/4.8-stable/",
   "support_policy": "https://docs.godotengine.org/en/stable/about/release_policy.html",
   "assets": {
-    "Godot_v4.7.2-stable_linux.x86_64.zip": {
-      "url": "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip",
-      "sha256": "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4"
+    "Godot_v4.8-stable_export_templates.tpz": {
+      "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz",
+      "sha256": "b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78"
     },
-    "Godot_v4.7.2-stable_export_templates.tpz": {
-      "url": "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz",
-      "sha256": "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011"
+    "Godot_v4.8-stable_linux.arm64.zip": {
+      "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.arm64.zip",
+      "sha256": "0d9b5588338eec74d190e0b48f2c5667a67dbfc6571be2ef1372a1363fdda8eb"
     },
-    "Godot_v4.7.2-stable_linux.arm64.zip": {
-      "url": "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.arm64.zip",
-      "sha256": "5dd0d86405cf7e8adf79fb6377b38ba682a2846cb378ffe5364f38c01ad29b9d"
+    "Godot_v4.8-stable_linux.x86_64.zip": {
+      "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip",
+      "sha256": "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893"
     },
-    "Godot_v4.7.2-stable_macos.universal.zip": {
-      "url": "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_macos.universal.zip",
-      "sha256": "c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e"
+    "Godot_v4.8-stable_macos.arm64.zip": {
+      "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip",
+      "sha256": "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a"
     },
-    "Godot_v4.7.2-stable_win64.exe.zip": {
-      "url": "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip",
-      "sha256": "731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953"
+    "Godot_v4.8-stable_macos.x86_64.zip": {
+      "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_macos.x86_64.zip",
+      "sha256": "257f25b6b488a922db01ada7bb417284d77b8655cde27bb7f52a2835db39fdde"
+    },
+    "Godot_v4.8-stable_win64.exe.zip": {
+      "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip",
+      "sha256": "a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001"
     }
   }
 }
