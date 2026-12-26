@@ -6,7 +6,7 @@
   <a href="https://github.com/cavazquez/ArgentumOnlineGodot/releases"><img src="https://img.shields.io/github/v/release/cavazquez/ArgentumOnlineGodot?include_prereleases&amp;sort=date&amp;label=release" alt="Última release, incluidas versiones de prueba"></a>
   <a href="https://github.com/cavazquez/ArgentumOnlineGodot/releases"><img src="https://img.shields.io/github/downloads/cavazquez/ArgentumOnlineGodot/total" alt="Descargas de GitHub Releases"></a>
   <a href="docs/FUNCIONES.md"><img src="https://img.shields.io/badge/docs-referencia-007ec6?logo=readthedocs&amp;logoColor=white" alt="Documentación del cliente"></a>
-  <a href=".godot-version"><img src="https://img.shields.io/badge/Godot-4.7.2-478CBF?logo=godotengine&amp;logoColor=white" alt="Godot 4.7.2"></a>
+  <a href=".godot-version"><img src="https://img.shields.io/badge/Godot-4.8-478CBF?logo=godotengine&amp;logoColor=white" alt="Godot 4.8"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/cavazquez/ArgentumOnlineGodot" alt="Licencia MIT"></a>
 </p>
 
@@ -55,13 +55,13 @@ El cierre se prueba con dos clientes Godot reales contra servidor y Redis aislad
    cd ArgentumOnlineGodot
    ```
 
-2. Instalar **Godot 4.7.2 stable Standard** y **export templates 4.7.2.stable**. La versión está fijada en [`.godot-version`](.godot-version); las descargas, checksums y comprobaciones están en [la guía del motor](docs/GODOT.md). Se mantiene GL Compatibility.
+2. Instalar **Godot 4.8 stable Standard** y **export templates 4.8.stable**. La versión está fijada en [`.godot-version`](.godot-version); las descargas, checksums y comprobaciones están en [la guía del motor](docs/GODOT.md). Se mantiene GL Compatibility.
 3. Importar `project.godot` con el motor validado y ejecutar la escena principal.
 4. Configurar un servidor pyao de prueba siguiendo su README. Python, dependencias y ejecución del servidor se gestionan con **uv**; Redis se ejecuta por separado.
 
 ## Orden de distribución
 
-- [#10](https://github.com/cavazquez/ArgentumOnlineGodot/issues/10): Godot 4.7.2 y templates fijados; importación, escenas y exportación Linux verificadas.
+- [#294](https://github.com/cavazquez/ArgentumOnlineGodot/issues/294) comprueba la migración del editor y las plantillas a Godot 4.8.
 - [#8](https://github.com/cavazquez/ArgentumOnlineGodot/issues/8) y [#11](https://github.com/cavazquez/ArgentumOnlineGodot/issues/11): rutas Linux e importación/exportación en CI.
 - Resolver seguridad, protocolo y gameplay en el orden del alcance compartido.
 - [#60](https://github.com/cavazquez/ArgentumOnlineGodot/issues/60): recorrido automatizado del cliente real con servidor y Redis.

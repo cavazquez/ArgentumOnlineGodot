@@ -466,7 +466,8 @@ jobs:
       - name: Instalar Godot fijado e importar el cliente
         run: |
           python3 tools/install-godot.py --destination "$RUNNER_TEMP/pyao-godot"
-          GODOT_BIN="$RUNNER_TEMP/pyao-godot/Godot_v4.7.2-stable_linux.x86_64" tools/smoke-godot.sh
+      - name: Validar el motor instalado y los recursos del cliente
+        run: tools/smoke-godot.sh
       - name: Construir e instalar el servidor y recorrer dos clientes reales
         env:
           UV_PYTHON: "3.14"
@@ -474,7 +475,7 @@ jobs:
           uv sync --project build/server-under-test --locked --group build
           uv build --project build/server-under-test --out-dir "$RUNNER_TEMP/pyao-wheel"
           chmod +x build/native-export/r10/pyao-client-r10.x86_64
-          xvfb-run -a -f "$HOME/.Xauthority" -s '-screen 0 800x600x24' uv run --project build/server-under-test --locked python tools/integration-world.py --server-project build/server-under-test --wheel "$RUNNER_TEMP"/pyao-wheel/pyao_server-*-py3-none-any.whl --godot "$RUNNER_TEMP/pyao-godot/Godot_v4.7.2-stable_linux.x86_64" --client-executable build/native-export/r10/pyao-client-r10.x86_64 --output build/integration --seconds 60 --snap-installed --snap-audio PulseAudio --snap-source "$SNAP_INSTALL_SOURCE"
+          xvfb-run -a -f "$HOME/.Xauthority" -s '-screen 0 800x600x24' uv run --project build/server-under-test --locked python tools/integration-world.py --server-project build/server-under-test --wheel "$RUNNER_TEMP"/pyao-wheel/pyao_server-*-py3-none-any.whl --godot "$GODOT_BIN" --client-executable build/native-export/r10/pyao-client-r10.x86_64 --output build/integration --seconds 60 --snap-installed --snap-audio PulseAudio --snap-source "$SNAP_INSTALL_SOURCE"
       - name: Verificar que una actualización local conserva preferencias
         run: |
           profile="$HOME/snap/pyao-client/common/data/godot/app_userdata/ArgentumOnlineGodot/connection.cfg"
@@ -535,7 +536,7 @@ jobs:
           uv sync --project build/server-under-test --locked --group build
           uv build --project build/server-under-test --wheel --out-dir "$RUNNER_TEMP/pyao-wheel"
           chmod +x build/native-export/r10/pyao-client-r10.x86_64
-          xvfb-run -a -s '-screen 0 2560x1440x24' uv run --project build/server-under-test --locked python tools/integration-world.py --scenario "$MECHANICS_SCENARIO" --server-project build/server-under-test --wheel "$RUNNER_TEMP"/pyao-wheel/pyao_server-*-py3-none-any.whl --godot "$RUNNER_TEMP/pyao-godot/Godot_v4.7.2-stable_linux.x86_64" --client-executable build/native-export/r10/pyao-client-r10.x86_64 --output "build/mechanics-$MECHANICS_SCENARIO" --seconds 30 --client-audio "$audio_driver"
+          xvfb-run -a -s '-screen 0 2560x1440x24' uv run --project build/server-under-test --locked python tools/integration-world.py --scenario "$MECHANICS_SCENARIO" --server-project build/server-under-test --wheel "$RUNNER_TEMP"/pyao-wheel/pyao_server-*-py3-none-any.whl --godot "$GODOT_BIN" --client-executable build/native-export/r10/pyao-client-r10.x86_64 --output "build/mechanics-$MECHANICS_SCENARIO" --seconds 30 --client-audio "$audio_driver"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

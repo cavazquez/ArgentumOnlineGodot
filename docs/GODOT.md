@@ -1,17 +1,17 @@
 # Motor y templates fijados
 
-El cliente usa **Godot 4.7.2 stable Standard**, build oficial `ed1daf0bf`, con **export templates 4.7.2.stable**. La versión utilizable por herramientas está en [`.godot-version`](../.godot-version); [tools/godot-release.json](../tools/godot-release.json) contiene las URLs oficiales y SHA256 de motor Linux amd64 y templates verificados.
+El cliente usa **Godot 4.8 stable Standard**, build oficial `6b1d9928d`, con **export templates 4.8.stable**. La versión utilizable por herramientas está en [`.godot-version`](../.godot-version); [tools/godot-release.json](../tools/godot-release.json) contiene las URLs oficiales y SHA256 del editor de Linux, Windows y Mac y de las plantillas de exportación.
 
-Se eligió la última versión estable publicada al 18/10/2026 de una rama con soporte activo. La 4.8 disponible en esa fecha es beta. Fuentes oficiales: [archivo de 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/) y [política de soporte](https://docs.godotengine.org/en/stable/about/release_policy.html). Una actualización posterior debe cambiar la versión fijada y repetir las comprobaciones; no se recomienda un rango `4.x+` abierto.
+La [versión estable 4.8](https://godotengine.org/download/archive/4.8-stable/) publica el editor de Mac para Apple Silicon e Intel por separado. El instalador elige el archivo por arquitectura y verifica su huella antes de extraerlo. Cada cambio de motor exige nuevas pruebas de importación, exportación, ejecución nativa y juego en red. Consultá la [política de soporte](https://docs.godotengine.org/en/stable/about/release_policy.html).
 
 ## Preparar el motor
 
-Descargar los ZIP/TPZ desde las URLs del manifiesto y comprobar sus SHA256 antes de extraerlos. Usar Standard, ya que este proyecto no requiere .NET. El TPZ es un ZIP: extraer su directorio `templates/` y copiar su contenido a `~/.local/share/godot/export_templates/4.7.2.stable/` en Linux, o instalarlo desde el administrador de templates del editor.
+Descargar los ZIP/TPZ desde las URLs del manifiesto y comprobar sus SHA256 antes de extraerlos. Usar Standard, ya que este proyecto no requiere .NET. El TPZ es un ZIP: extraer su directorio `templates/` y copiar su contenido a `~/.local/share/godot/export_templates/4.8.stable/` en Linux, o instalarlo desde el administrador de templates del editor.
 
 Desde la raíz del cliente:
 
 ```bash
-export GODOT_BIN=/ruta/Godot_v4.7.2-stable_linux.x86_64
+export GODOT_BIN=/ruta/Godot_v4.8-stable_linux.x86_64
 ./tools/check-godot.sh
 ./tools/check-godot.sh --templates
 "$GODOT_BIN" --editor --path .
@@ -22,7 +22,7 @@ export GODOT_BIN=/ruta/Godot_v4.7.2-stable_linux.x86_64
 ## Comprobar la migración
 
 ```bash
-GODOT_BIN=/ruta/Godot_v4.7.2-stable_linux.x86_64 ./tools/smoke-godot.sh
+GODOT_BIN=/ruta/Godot_v4.8-stable_linux.x86_64 ./tools/smoke-godot.sh
 ```
 
 El script importa el proyecto y ejecuta `tests/engine_smoke.tscn` con datos de usuario temporales. Además del código de salida, rechaza los errores que Godot imprime incluso cuando termina con cero. Comprueba el formulario de login, carga y atributos de creación, clases/razas/ciudades propias, mapas 1 y 34, renderizado/actualización de 30 slots de inventario, ventana de clanes y shaders. El recorrido tiene un límite interno de 20 segundos. Se puede repetir con renderizado OpenGL en Linux:
@@ -56,7 +56,7 @@ La CI `Cliente Linux` importa desde checkout limpio, ejecuta escenas y privacida
 
 ## Cambios necesarios al migrar
 
-- `project.godot` declara 4.7 y conserva GL Compatibility, inputs y autoloads propios. No se incorporaron herramientas privadas de editor ni se importó el dataset de Hide Zone.
+- `project.godot` declara 4.8 y conserva GL Compatibility, inputs y autoloads propios. No se incorporaron herramientas privadas de editor ni se importó el dataset de Hide Zone.
 - La creación apuntaba a `res://maps/Map1.tscn`; se corrigió la mayúscula del directorio `Maps/`, necesaria en Linux.
 - La ventana de fundación de clanes tenía un nodo `VBox` sin `parent="."`. La exportación ahora puede instanciar esa escena.
 - Se repararon los contenedores RIFF de `Assets/Sfx/34.wav`, `65.wav`, `83.wav`, `142.wav`, `151.wav`, `152.wav` y `154.wav`: tamaños/padding y metadatos dañados provocaban errores de importación. Sus bytes PCM, formato y frecuencia permanecen idénticos; En 34/142/151 sólo se conservaron los chunks de formato y audio; en 65/83/152/154 se añadió el byte de padding final faltante y se actualizó el tamaño RIFF.

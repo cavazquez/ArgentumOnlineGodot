@@ -18,7 +18,7 @@ func _check(condition: bool, message: String) -> void:
 func _run() -> void:
 	await get_tree().process_frame
 	var version := Engine.get_version_info()
-	_check(version.major == 4 and version.minor == 7 and version.patch == 2 and version.status == "stable", "Motor diferente de 4.7.2 stable")
+	_check(version.major == 4 and version.minor == 8 and version.patch == 0 and version.status == "stable", "Motor diferente de 4.8 stable")
 	var assets := get_tree().root.get_node("GameAssets")
 	_check(assets.GrhDataList.size() > 1, "No se cargó el índice gráfico propio")
 	var login = load("res://screens/login_screen.tscn").instantiate()
