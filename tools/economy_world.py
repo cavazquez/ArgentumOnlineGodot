@@ -3,9 +3,18 @@
 import time
 import json
 
-from r10_world import R10World, acceptance as r10_acceptance, prepare_fixture
+from r10_world import R10World, acceptance as r10_acceptance, prepare_fixture as r10_fixture
 
-REQUIRED = {"economy-ui", "economy-offline-tax", "economy-stock-restart", "economy-ground-devaluation"}
+REQUIRED = {"economy-ui", "economy-offline-tax", "economy-stock-restart", "economy-ground-devaluation",
+            "stale-offer", "rejected-walk"}
+
+
+def prepare_fixture(work, output):
+    target, locations = r10_fixture(work, output)
+    x, y = locations["base"]
+    with (target / "world/map_npcs.toml").open("a") as stream:
+        stream.write(f"\n[[map_npcs.1.spawn_points]]\nnpc_id=14\nx={x}\ny={y+2}\ndirection=1\n")
+    return target, locations
 
 
 def acceptance(steps, seconds, **kwargs):
@@ -147,6 +156,66 @@ class EconomyWorld(R10World):
         self.command(2, "capture", label="ground-devaluation")
         self.passed("economy-ground-devaluation", "Devaluación del 1% en el suelo", initial=1000, collected=990, collector="second-client", real_hud_drop=True, controlled_cutoff=True)
 
+    def stale_offer_and_walk(self, store, locations):
+        """El cambio de mercancía y el paso rechazado se ejercitan desde los dos clientes."""
+        x, y = locations["base"]
+        for index, uid in self.ids.items():
+            self.command(index, "logout")
+            self.wait(lambda: not store.exists(f"session:{uid}:owner"), "cuenta de prueba libre")
+            store.hset(f"player:{uid}:position", mapping={"map": 1, "x": x + index - 1, "y": y})
+            store.hset(f"player:{uid}:user_stats", mapping={"gold": 500, "min_sta": 0 if index == 1 else 100})
+        store.hset(f"player:{self.ids[1]}:hunger_thirst", "min_hunger", 0)
+        bag = f"player:{self.ids[2]}:inventory"
+        slot = next(n for n in range(1, 31) if not store.hget(bag, f"slot_{n}"))
+        store.hset(bag, f"slot_{slot}", "36:1")
+        stock = "merchant:14:inventory"
+        store.delete(stock)
+        store.hset(stock, "slot_1", "37:1")
+        store.hset("merchant:14:catalog", "last_restock", int(time.time()))
+        for index in (1, 2):
+            self.command(index, "login")
+            self.view(index, lambda v: v.get("gold") == 500, "saldo inicial")
+        peer = str(self.ids[1])
+        def observed(v):
+            return v.get("world_characters", {}).get(peer, [])[:2] == [x, y]
+        self.view(2, observed, "observador ve al actor")
+        self.command(1, "move", action="ui_left", seconds=0.08)
+        self.console(1, "suficiente energía")
+        self.view(1, lambda v: (v["x"], v["y"]) == (x, y), "paso rechazado corregido")
+        self.view(2, observed, "observador conserva posición")
+        assert store.hmget(f"player:{peer}:position", "x", "y") == [str(x), str(y)]
+        self.passed("rejected-walk", "R04", x=x, y=y, observer_confirmed=True)
+        for index in (1, 2):
+            self.command(index, "click", x=x, y=y+2, double=True)
+            self.view(index, lambda v: v.get("merchant_items", {}).get("1", [])[:2] == [37, 1], "última poción azul")
+        initial = self.command(1, "merchant", slot=1, buy=True, amount=1, select_only=True)
+        price = self.command(2, "snapshot")["merchant_items"]["1"][2]
+        before = self.count(store, 2, 37)
+        self.command(2, "merchant", slot=1, buy=True, amount=1)
+        self.view(2, lambda v: v["gold"] == 500-price and "1" not in v["merchant_items"], "azul agotada")
+        self.command(2, "merchant", slot=slot, buy=False, amount=1)
+        sold = self.view(2, lambda v: v.get("merchant_items", {}).get("1", [])[:2] == [36, 1] and v["gold"] == 500-price+60, "amarilla en la misma casilla")
+        self.command(1, "confirm_offer")
+        self.console(1, "oferta cambió")
+        after = self.view(1, lambda v: v["merchant_items"].get("1", [])[:2] == [36, 1] and not v["can_submit_offer"], "oferta obsoleta descartada")
+        assert after["items"] == initial["items"] and after["gold"] == self.stats(store, 1)["gold"] == 500
+        assert self.count(store, 2, 37) == before + 1 and not store.hget(bag, f"slot_{slot}")
+        assert self.stats(store, 2)["gold"] == sold["gold"] and store.hget(stock, "slot_1") == "36:1"
+        for index in (1, 2):
+            self.command(index, "close")
+        self.passed("stale-offer", "R05", offered=initial["merchant_items"]["1"], replacement=after["merchant_items"]["1"], gold=after["gold"])
+        # La siguiente fase exige caminar en ambos clientes. Restaurar la energía
+        # con la sesión cerrada y comprobar el primer paso válido en ambas vistas.
+        self.command(1, "logout")
+        self.wait(lambda: not store.exists(f"session:{peer}:owner"), "sesión agotada cerrada")
+        store.hset(f"player:{peer}:hunger_thirst", "min_hunger", 100)
+        store.hset(f"player:{peer}:user_stats", "min_sta", 100)
+        self.command(1, "login")
+        self.view(2, observed, "observador ve la reconexión")
+        self.command(1, "step", action="ui_left")
+        self.view(1, lambda v: (v["x"], v["y"]) == (x-1, y), "energía recuperada")
+        self.view(2, lambda v: v["world_characters"].get(peer, [])[:2] == [x-1, y], "paso válido en el observador")
+
     def run(self, locations):
         super().run(locations, soak=False)
         self.deadline = time.monotonic() + 600
@@ -154,6 +223,7 @@ class EconomyWorld(R10World):
             self.social_ui(store)
             self.fiscal_and_stock(store, locations)
             self.ground_devaluation(store, locations)
+            self.stale_offer_and_walk(store, locations)
         for index in (1, 2): self.command(index, "soak")
         return self.steps
 
@@ -173,5 +243,6 @@ class EconomyUIWorld(EconomyWorld):
             self.social_ui(store)
             self.fiscal_and_stock(store, locations)
             self.ground_devaluation(store, locations)
+            self.stale_offer_and_walk(store, locations)
         for index in (1, 2): self.command(index, "soak")
         return self.steps

@@ -48,10 +48,33 @@ def check_run(record, jobs, commit, workflow, required):
         raise ValueError("Missing successful required jobs: " + str(missing))
 
 
+def tagged_commit(repository, tag):
+    """Resolve an exact tag to its commit, including annotated tags."""
+    endpoint = f"repos/cavazquez/{repository}/git"
+    target = json.loads(command("gh", "api", f"{endpoint}/ref/tags/{tag}"))["object"]
+    while target["type"] == "tag":
+        target = json.loads(command("gh", "api", f"{endpoint}/tags/{target['sha']}"))["object"]
+    if target["type"] != "commit" or not re.fullmatch(r"[0-9a-f]{40}", target["sha"]):
+        raise ValueError("Peer tag does not identify a commit")
+    return target["sha"]
+
+
+def check_peer(repository, commit, product, role):
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Expected the full peer commit")
+    base = f"repos/cavazquez/{repository}"
+    filename = "project.godot" if role == "client" else "pyproject.toml"
+    peer = json.loads(command("gh", "api", f"{base}/contents/{filename}?ref={commit}"))
+    if version(base64.b64decode(peer["content"]).decode(), role) != product:
+        raise ValueError("Client and server versions differ")
+    if command("gh", "api", f"{base}/compare/{commit}...main", "--jq", ".merge_base_commit.sha") != commit:
+        raise ValueError("Peer commit is not merged into main")
+
+
 def preflight(tag, role):
     if re.fullmatch(r"v\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?", tag) is None:
         raise ValueError("Expected a product tag such as v1.0.0rc3")
-    commit = command("git", "rev-parse", tag + "^{commit}")
+    commit = command("git", "rev-parse", "refs/tags/" + tag + "^{commit}")
     subprocess.run(["git", "merge-base", "--is-ancestor", commit, "origin/main"], check=True)
     filename = "pyproject.toml" if role == "server" else "project.godot"
     product = version(command("git", "show", commit + ":" + filename), role)
@@ -59,11 +82,14 @@ def preflight(tag, role):
         raise ValueError("Tag and source version differ")
     peer_role = "client" if role == "server" else "server"
     peer_repo = "ArgentumOnlineGodot" if role == "server" else "pyao-server"
-    peer_file = "project.godot" if role == "server" else "pyproject.toml"
-    peer = json.loads(command("gh", "api", f"repos/cavazquez/{peer_repo}/contents/{peer_file}?ref={tag}"))
-    if version(base64.b64decode(peer["content"]).decode(), peer_role) != product:
-        raise ValueError("Client and server versions differ")
-    result = {"commit": commit, "version": product, "prerelease": str(bool(re.search(r"[ab]|rc", product))).lower()}
+    peer_commit = tagged_commit(peer_repo, tag)
+    check_peer(peer_repo, peer_commit, product, peer_role)
+    result = {
+        "commit": commit,
+        "peer_commit": peer_commit,
+        "version": product,
+        "prerelease": str(bool(re.search(r"[ab]|rc", product))).lower(),
+    }
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
         for key, value in result.items():
             stream.write(f"{key}={value}\n")
@@ -87,9 +113,12 @@ def snapshot(directory):
     (directory / "release-manifest.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
-def prepare(incoming, output, product, commit, role):
+def prepare(incoming, output, product, commit, role, peer_commit):
     if output.exists():
         raise ValueError("Output already exists; assets are immutable")
+    if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (commit, peer_commit)):
+        raise ValueError("Both tagged commits are required")
+    server_commit, client_commit = (commit, peer_commit) if role == "server" else (peer_commit, commit)
     if role == "client":
         native = incoming / "native"
         record = json.loads((native / "release-manifest.json").read_text())
@@ -117,24 +146,39 @@ def prepare(incoming, output, product, commit, role):
         sums = folder / ("artifacts/SHA256SUMS" if role == "server" else "build/snap-sha256.txt")
         if sums.read_text().split() != [sha(snap), snap.name]:
             raise ValueError("Snap changed after CI")
+        if role == "client":
+            tested = json.loads((folder / "build/snap-native-verification/result.json").read_text())
+            if (
+                tested.get("regression_passed") is not True
+                or tested.get("installed_snap_ui") is not True
+                or tested.get("client_commit") != client_commit
+                or tested.get("server_commit") != server_commit
+            ):
+                raise ValueError("Snap was not tested with both tagged commits")
         snaps.append(snap)
-    output.mkdir(parents=True)
     if role == "client":
         platforms = set()
+        portables = {}
         for metadata in sorted((incoming / "portables").rglob("pyao-client-*.json")):
             portable = json.loads(metadata.read_text())
             identity(portable, product, commit)
+            if portable.get("server_commit") != server_commit:
+                raise ValueError("Portable tested against a different server commit: " + metadata.name)
             archive = metadata.parent / portable["archive"]
             if portable.get("verified") is not True or archive.name != portable["archive"] or not archive.is_file() or sha(archive) != portable.get("sha256"):
                 raise ValueError("Portable no verificado o alterado después del test nativo")
-            if (output / archive.name).exists():
+            if archive.name in portables or metadata.name in portables:
                 raise ValueError("Nombre portable repetido entre plataformas")
             platforms.add(portable["platform"])
-            shutil.copyfile(archive, output / archive.name)
-            shutil.copyfile(metadata, output / metadata.name)
+            portables[archive.name] = archive
+            portables[metadata.name] = metadata
         if platforms != {"linux", "linux-arm64", "windows", "macos", "web"}:
             raise ValueError("Faltan distribuciones verificadas de la entrega coordinada")
+        output.mkdir(parents=True)
+        for name, source in portables.items():
+            shutil.copyfile(source, output / name)
     else:
+        output.mkdir(parents=True)
         for item in record["files"]:
             name = item["name"]
             if Path(name).name != name or sha(native / name) != item["sha256"]:
@@ -146,8 +190,13 @@ def prepare(incoming, output, product, commit, role):
             raise ValueError("A wheel and sdist are required")
     for snap in snaps:
         shutil.copyfile(snap, output / snap.name)
-    proof = {"version": product, "commit": commit,
-             "files": {p.name: sha(p) for p in sorted(output.iterdir())}}
+    proof = {
+        "version": product,
+        "commit": commit,
+        "server_commit": server_commit,
+        "client_commit": client_commit,
+        "files": {p.name: sha(p) for p in sorted(output.iterdir())},
+    }
     (output / "release-manifest.json").write_text(json.dumps(proof, indent=2) + "\n")
     (output / "SHA256SUMS").write_text("".join(f"{sha(p)}  {p.name}\n" for p in sorted(output.iterdir())))
 
@@ -158,6 +207,7 @@ if __name__ == "__main__":
     parser.add_argument("--role", choices=["server", "client"], default="client")
     parser.add_argument("--tag")
     parser.add_argument("--commit")
+    parser.add_argument("--peer-commit")
     parser.add_argument("--version")
     parser.add_argument("--run", type=Path)
     parser.add_argument("--jobs", type=Path)
@@ -173,4 +223,6 @@ if __name__ == "__main__":
     elif args.operation == "snapshot":
         snapshot(args.directory)
     else:
-        prepare(args.directory, args.output, args.version, args.commit, args.role)
+        if not args.commit or not args.peer_commit:
+            parser.error("prepare requires --commit and --peer-commit")
+        prepare(args.directory, args.output, args.version, args.commit, args.role, args.peer_commit)

@@ -218,6 +218,8 @@ func _TrimConsole() -> void:
 func OpenMerchant() -> void:
 	if is_instance_valid(_currentPanel):
 		return
+	# COMMERCE_INIT sólo trae después los puestos ocupados del nuevo mercader.
+	_gameContext.merchantInventory = Inventory.new(Consts.MaxNpcInventorySlots)
 	var panel := MerchantPanelScene.instantiate() as MerchantPanel
 	_currentPanel = panel
 	add_child(panel)

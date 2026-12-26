@@ -159,9 +159,14 @@ def stop(process):
             process.wait(timeout=5)
 
 
-def child_process_options():
+def child_process_options(*, background_renderer=False):
     # CTRL_BREAK debe llegar sólo al hijo propio, nunca al grupo del runner.
-    return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
+    if os.name != "nt":
+        return {}
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP
+    if background_renderer:
+        flags |= subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    return {"creationflags": flags}
 
 
 def redis_fixture_configuration(template, directory, *, wsl_runtime):
@@ -571,6 +576,10 @@ def worker(args):
         )
         native_platform = args.scenario == "platform"
         windows_platform = os.name == "nt" and native_platform
+        render_budget = None
+        if windows_platform and os.environ.get("GITHUB_ACTIONS") == "true":
+            from windows_render_budget import WindowsProcesses, observe_resources
+            render_budget = WindowsProcesses()
         if windows_platform and args.server_debug:
             environment["PYTHONASYNCIODEBUG"] = "1"
         server_log = stack.enter_context((output / "server.log").open("wb"))
@@ -662,7 +671,7 @@ def worker(args):
             executable = args.client_executable
             if executable and native_platform:
                 from native_client_profile import isolated_copy
-                executable = isolated_copy(executable, work, index, sys.platform)
+                executable = isolated_copy(executable, work, index, sys.platform, ci_renderer=bool(render_budget))
             command = (
                 [str(executable)]
                 if args.client_executable
@@ -689,10 +698,14 @@ def worker(args):
                 cwd=work,
                 stdout=client_log,
                 stderr=subprocess.STDOUT,
-                **child_process_options(),
+                **child_process_options(background_renderer=bool(render_budget)),
             )
             stack.callback(stop, client)
+            if render_budget:
+                render_budget.limit_renderer(client)
             clients.append(client)
+        if render_budget:
+            stack.enter_context(observe_resources(output, render_budget, server, clients))
         started = time.monotonic()
         scenario = R10World(redis, work, output, names, clients, server)
         scenario.expected_audio_driver = args.client_audio

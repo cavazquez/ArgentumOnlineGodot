@@ -80,6 +80,8 @@ func _UpdateStackInfo(stack: ItemStack) -> void:
 	if stack != null and not stack.instance_state.is_empty():
 		var stats: Dictionary = stack.instance_state.effective
 		var pair := ["MinHit", "MaxHit"] if stack.item.IsWeapon() else ["MinDef", "MaxDef"]
+		if stack.item.type == Enums.eOBJType.eOBJType_otAnillo:
+			pair = ["DefensaMagicaMin", "DefensaMagicaMax"] if stack.item.maxDef > 0 else ["MinHit", "MaxHit"]
 		if stats.has(pair[0]) and stats.has(pair[1]):
 			_statLabel.text = "%d/%d" % [stats[pair[0]], stats[pair[1]]]
 			_statRow.tooltip_text = "%s: %s" % [_statRow.tooltip_text.get_slice(":", 0), _statLabel.text]
@@ -95,9 +97,9 @@ func _UpdateInfo(item:Item) -> void:
 	_infoLabel.text = item.name
 	if item.IsWeapon():
 		_SetStat(DAMAGE_ICON, "%d/%d" % [item.minHit, item.maxHit], "Daño")
-	elif item.type == 18 and item.maxDef > 0:
+	elif item.type == Enums.eOBJType.eOBJType_otAnillo and item.maxDef > 0:
 		_SetStat(DEFENCE_ICON, "%d/%d" % [item.minDef, item.maxDef], "Resistencia mágica")
-	elif item.type == 18 and item.maxHit > 0:
+	elif item.type == Enums.eOBJType.eOBJType_otAnillo and item.maxHit > 0:
 		_SetStat(DAMAGE_ICON, "%d/%d" % [item.minHit, item.maxHit], "Daño sin arma")
 	elif item.IsArmour():
 		_SetStat(DEFENCE_ICON, "%d/%d" % [item.minDef, item.maxDef], "Defensa")

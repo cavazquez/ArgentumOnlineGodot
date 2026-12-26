@@ -14,8 +14,7 @@
   <a href="https://snapcraft.io/pyao-client"><img src="https://img.shields.io/snapcraft/v/pyao-client/latest/edge?arch=amd64&amp;label=snap%20edge&amp;logo=snapcraft" alt="Versión de pyao-client en Snap latest/edge para amd64"></a>
   <a href="https://github.com/cavazquez/homebrew-pyao#macos-homebrew"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcavazquez%2Fhomebrew-pyao%2Fmain%2Fchannel-manifest.json&amp;query=%24.version&amp;label=homebrew&amp;logo=homebrew&amp;color=FBB040" alt="Versión publicada mediante Homebrew para macOS Intel y Apple Silicon"></a>
   <a href="https://github.com/cavazquez/homebrew-pyao#debian-y-ubuntu-apt-firmado"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fcavazquez%2Fhomebrew-pyao%2Fmain%2Fchannel-manifest.json&amp;query=%24.version&amp;label=apt&amp;logo=debian&amp;color=007ec6" alt="Versión publicada en APT firmado para amd64 y arm64"></a>
-  <a href="https://github.com/cavazquez/ArgentumOnlineGodot/issues/160"><img src="https://img.shields.io/badge/Microsoft%20Store-pendiente-lightgrey" alt="Microsoft Store pendiente: issue 160"></a>
-  <a href="https://github.com/microsoft/winget-pkgs/pull/458434"><img src="https://img.shields.io/badge/winget-en%20revisi%C3%B3n-lightgrey" alt="Propuesta WinGet en revisión: Cavazquez.PyAOClient"></a>
+  <a href="https://github.com/microsoft/winget-pkgs/pull/458434"><img src="https://img.shields.io/badge/winget-propuesta%20cerrada-lightgrey" alt="Propuesta WinGet cerrada para Cavazquez.PyAOClient"></a>
 </p>
 
 <p align="center">
@@ -24,7 +23,7 @@
   <a href="https://github.com/cavazquez/ArgentumOnlineGodot/releases">Releases</a>
 </p>
 
-Homebrew y APT enlazan sus instrucciones de instalación verificadas. WinGet enlaza su propuesta en revisión; Microsoft Store sigue pendiente.
+Para jugar desde Snap, instalá servidor y cliente desde el mismo canal `latest/edge`. En GitHub Releases elegí la misma versión y comprobá los commits de la pareja. [Homebrew y APT](https://github.com/cavazquez/homebrew-pyao/blob/main/channel-manifest.json) pueden ofrecer una versión anterior. La propuesta de WinGet enlazada se cerró sin integrar.
 
 Instalación y actualización: [Homebrew, APT firmado y estado de WinGet](https://github.com/cavazquez/homebrew-pyao#readme).
 
@@ -45,7 +44,7 @@ El servidor objetivo es [cavazquez/pyao-server](https://github.com/cavazquez/pya
 
 La candidata actual incluye Linux, Windows, macOS, web y Snap `pyao-client` en `latest/edge` para AMD64 y ARM64. Conserva login/alta directos, ciudades, clases, mapas, recursos e inventario de 30 slots propios de pyao. Los ports de Hide Zone se adaptan a ese contrato; el login y el dataset de AO Libre no sustituyen los de ProyectoAO.
 
-El cierre se prueba con dos clientes Godot reales contra servidor y Redis aislados: cuentas, mapa, chat, inventario, economía, combate, magia, funciones sociales y reconexión. La campaña actual también valida los paquetes nativos de las cinco plataformas, web, ARM64, quests y facciones. Las botas visibles y Microsoft Store siguen pendientes.
+El cierre se prueba con dos clientes Godot reales contra servidor y Redis aislados: cuentas, mapa, chat, inventario, economía, combate, magia, funciones sociales y reconexión. La campaña actual también valida los paquetes nativos de las cinco plataformas, web, ARM64, quests y facciones. El catálogo de equipamiento visible incluye las cinco botas.
 
 ## Ejecutar el proyecto en desarrollo
 
@@ -106,9 +105,9 @@ Las acciones de administración sin handler permanecen deshabilitadas.
 La distribución Linux como `pyao-client` se construye con la receta de
 [Snap](docs/SNAP.md), que incluye procedencia del commit y el motor fijado.
 
-El cliente y el servidor usan la misma versión de producto: `1.0.0rc5`. Snap toma ese valor de `project.godot`; la procedencia conserva además el commit y el motor.
+La versión de `project.godot` coincide con la del servidor en `pyproject.toml`. Snap conserva además el commit y la versión del motor.
 
-`tools/release-pair.py` prepara los tres Snaps y publica servidor/cliente como
+`tools/release-pair.py` prepara los cuatro paquetes Snap (amd64 y arm64 para cada proyecto) y publica servidor/cliente como
 una entrega coordinada: valida commits fusionados, CI, hashes, R01–R10 y el
 ensayo de actualización antes de promover los canales. El
 [procedimiento Snap](docs/SNAP.md) documenta los recibos y la recuperación

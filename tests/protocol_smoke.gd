@@ -415,7 +415,12 @@ func _verify_ui() -> void:
 	check(hub._options_window.visible and hub.IsWorldInputBlocked(), "Escape no abrió el menú o deja pasar acciones")
 	hub.RouteEscape()
 	check(not hub._options_window.visible, "Escape no cerró el modal superior")
+	var previous_offer := Item.new()
+	previous_offer.index = 37
+	previous_offer.salePrice = 25
+	game._gameContext.merchantInventory.SetSlot(0, ItemStack.new(1, false, previous_offer))
 	hub.OpenMerchant()
+	check(game._gameContext.merchantInventory.GetSlot(0).quantity == 0, "El nuevo mercader conserva stock de otro NPC")
 	var merchant: MerchantPanel = hub._currentPanel
 	check(merchant is Window and hub.IsWorldInputBlocked(), "Comercio no bloquea el mundo")
 	check(merchant._actionButton.disabled, "Comercio permite operar sin selección")
@@ -430,6 +435,25 @@ func _verify_ui() -> void:
 	merchant._merchantInventoryContainer._InventorySlotOnPressed(0)
 	merchant._quantitySpinBox.value = 3
 	check(merchant._Quote() == 33 and merchant._actionButton.text == "Comprar", "Cotización de compra incorrecta")
+	merchant._Submit()
+	game._gameContext.merchantInventory.SetSlot(1, ItemStack.new(3, false, previous_offer))
+	merchant._Submit()
+	check(GameProtocol.Flush() == PackedByteArray([40, 1, 3, 0, 1, 0, 11, 0, 0, 0]), "La compra debe confirmar una sola vez objeto y precio unitario")
+	game._gameContext.merchantInventory.SetSlot(0, ItemStack.new(5, false, previous_offer))
+	merchant._Submit()
+	check(merchant._merchantInventoryContainer.GetSelectedSlot() == -1 and merchant._actionButton.disabled and GameProtocol.Flush().is_empty(), "Una sustitución debe borrar la selección")
+	merchant._merchantInventoryContainer._InventorySlotOnPressed(0)
+	var repriced := Item.new()
+	repriced.index = 37
+	repriced.salePrice = 20
+	game._gameContext.merchantInventory.SetSlot(0, ItemStack.new(5, false, repriced))
+	merchant._Submit()
+	check(merchant._actionButton.disabled and GameProtocol.Flush().is_empty(), "Un nuevo precio requiere confirmar otra vez")
+	merchant._merchantInventoryContainer._InventorySlotOnPressed(0)
+	merchant._quantitySpinBox.value = 3
+	merchant._Submit()
+	check(GameProtocol.Flush() == PackedByteArray([40, 1, 3, 0, 37, 0, 20, 0, 0, 0]), "Reconfirmar debe comprar la oferta actualizada")
+	game._gameContext.merchantInventory.SetSlot(0, ItemStack.new(4, false, repriced))
 	merchant._playerInventoryContainer._InventorySlotOnPressed(29)
 	check(merchant._merchantInventoryContainer.GetSelectedSlot() == -1 and merchant._Quote() == 15, "Venta impar o selección exclusiva incorrecta")
 	game._gameContext.playerInventory.SetSlot(29, ItemStack.new(5, true, item))
@@ -479,6 +503,7 @@ func _verify_ui() -> void:
 	check(bank._infoLabel.text == "Armadura de Aprendiz" and bank._statLabel.text == "2/7", "El banco invierte el rango de defensa")
 	check(bank._statRow.visible and bank._statIcon.texture == BankPanel.DEFENCE_ICON, "El banco no cambia la espada por el escudo incluido")
 	check(bank._statRow.tooltip_text == "Defensa: 2/7", "El escudo no describe la defensa")
+	_check_bank_rings(bank)
 	_check_bank_glyphs(bank._infoLabel)
 	_check_bank_glyphs(bank._statLabel)
 	game._gameContext.playerInventory.SetSlot(29, ItemStack.new(1, false, item))
@@ -496,6 +521,30 @@ func _verify_ui() -> void:
 	check(bank_reader.get_position() == 0, "BANK_INIT consume saldo inexistente")
 	game.free()
 	GameProtocol.Clear()
+
+func _check_bank_rings(bank: BankPanel) -> void:
+	var ring := Item.new()
+	ring.type = Enums.eOBJType.eOBJType_otAnillo
+	ring.index = 698
+	ring.minDef = 8
+	ring.maxDef = 12
+	var stack := ItemStack.new(1, false, ring)
+	stack.instance_state = {"id":"test-ring", "broken":false, "condition":5000, "created":1, "expires":2592001, "max_uses":0, "uses":0,
+		"base":{"DefensaMagicaMin":8, "DefensaMagicaMax":12}, "effective":{"DefensaMagicaMin":6, "DefensaMagicaMax":9}}
+	bank._UpdateStackInfo(stack)
+	check(bank._statLabel.text == "6/9" and bank._statRow.tooltip_text == "Resistencia mágica: 6/9", "El anillo usado conserva su defensa base")
+	stack.instance_state.broken = true
+	stack.instance_state.effective = {"DefensaMagicaMin":0, "DefensaMagicaMax":0}
+	bank._UpdateStackInfo(stack)
+	check(bank._statLabel.text == "0/0" and ring.maxDef == 12, "El anillo roto conserva defensa o modifica el catálogo")
+	ring.maxDef = 0
+	ring.minHit = 4
+	ring.maxHit = 8
+	stack.instance_state.broken = false
+	stack.instance_state.base = {"MinHit":4, "MaxHit":8}
+	stack.instance_state.effective = {"MinHit":3, "MaxHit":6}
+	bank._UpdateStackInfo(stack)
+	check(bank._statRow.tooltip_text == "Daño sin arma: 3/6", "El anillo de ataque no actualiza su daño")
 
 func _check_bank_glyphs(label: Label) -> void:
 	var font: Font = label.get_theme_font("font")

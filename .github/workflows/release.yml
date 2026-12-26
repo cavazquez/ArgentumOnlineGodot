@@ -49,7 +49,7 @@ jobs:
           gh run download "$BUILD_RUN" --repo "$GH_REPO" --pattern "portable-*-$RELEASE_COMMIT" --dir incoming/portables
           gh run download "$BUILD_RUN" --repo "$GH_REPO" --name "web-$RELEASE_COMMIT" --dir incoming/portables/web
       - name: Preparar hashes y procedencia sin recompilar
-        run: python3 tools/github_release.py prepare --directory incoming --output release-dist --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --role client
+        run: python3 tools/github_release.py prepare --directory incoming --output release-dist --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --peer-commit "$RELEASE_PEER_COMMIT" --role client
       - name: Crear o completar el borrador sin sobrescribir archivos
         run: python3 tools/github_release_upload.py stage --directory release-dist --tag "$TAG" --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" --repository "$GH_REPO" --receipt release-stage.json
       - name: Publicar el borrador verificado
@@ -60,5 +60,8 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: github-release-receipts-${{ inputs.tag }}
-          path: release-*.json
+          path: |
+            release-*.json
+            release-dist/release-manifest.json
+            release-dist/SHA256SUMS
           retention-days: 7

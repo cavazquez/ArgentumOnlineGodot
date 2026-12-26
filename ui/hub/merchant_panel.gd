@@ -13,6 +13,7 @@ var _playerInventory: Inventory
 var _source := ""
 var _slot := -1
 var _selected_item := 0
+var _selected_price := 0
 var _closing := false
 var _pending := false
 var _quick: HBoxContainer
@@ -111,6 +112,10 @@ func SetPlayerInventory(inventory: Inventory) -> void:
 func _ResetSelection() -> void:
 	_source = ""
 	_slot = -1
+	_selected_item = 0
+	_selected_price = 0
+	_pending = false
+	_review_quantity = false
 	_merchantInventoryContainer.ClearSelection()
 	_playerInventoryContainer.ClearSelection()
 	_Refresh()
@@ -124,15 +129,26 @@ func _Select(index: int, source: String) -> void:
 	other.ClearSelection()
 	var stack := _GetStack()
 	_selected_item = stack.item.index if stack != null and stack.item != null else 0
+	_selected_price = stack.item.salePrice if stack != null and stack.item != null else 0
 	_Refresh()
 
 func _GetStack() -> ItemStack:
 	var inventory := _merchantInventory if _source == "buy" else _playerInventory
 	return inventory.GetSlot(_slot) if inventory != null else null
 
-func _InventoryChanged(_index: int, _stack: ItemStack) -> void:
+func _InventoryChanged(index: int, stack: ItemStack) -> void:
+	if _source == "buy":
+		# Sólo el refresco de esta casilla del mercader responde a la compra.
+		if index != _slot or stack != _GetStack():
+			return
+		if not _MatchesOffer(stack) or stack.quantity < int(_quantitySpinBox.value):
+			_ResetSelection()
+			return
 	_pending = false
 	_Refresh()
+
+func _MatchesOffer(stack: ItemStack) -> bool:
+	return stack != null and stack.item != null and stack.item.index > 0 and stack.item.index == _selected_item and stack.item.salePrice == _selected_price
 
 func _Quote() -> int:
 	var stack := _GetStack()
@@ -144,7 +160,7 @@ func _Quote() -> int:
 func _ValidSelection() -> bool:
 	var stack := _GetStack()
 	var quantity := int(_quantitySpinBox.value)
-	return not _closing and not _pending and not _review_quantity and _source in ["buy", "sell"] and stack != null and stack.item != null and stack.item.index > 0 and stack.item.index == _selected_item and quantity > 0 and quantity <= stack.quantity and _Quote() > 0 and not (_source == "sell" and stack.equipped)
+	return not _closing and not _pending and not _review_quantity and _source in ["buy", "sell"] and _MatchesOffer(stack) and quantity > 0 and quantity <= stack.quantity and _Quote() > 0 and not (_source == "sell" and stack.equipped)
 
 func _Refresh() -> void:
 	if _actionButton == null:
@@ -152,7 +168,7 @@ func _Refresh() -> void:
 	if _missions != null: _missions.disabled = _closing or _pending
 	_actionButton.text = "Comprar" if _source == "buy" else ("Vender" if _source == "sell" else "Seleccioná un objeto")
 	var stack := _GetStack()
-	var stock := mini(32767, stack.quantity) if stack != null and stack.item != null and stack.item.index == _selected_item else 0
+	var stock := mini(10000, stack.quantity) if stack != null and stack.item != null and stack.item.index == _selected_item else 0
 	if int(_quantitySpinBox.value) > stock and stock != _quick_stock and stock > 0:
 		_review_quantity = true
 	_adjusting = true
@@ -182,7 +198,7 @@ func _Submit() -> void:
 	if not _ValidSelection():
 		return
 	if _source == "buy":
-		GameProtocol.WriteCommerceBuy(_slot + 1, int(_quantitySpinBox.value))
+		GameProtocol.WriteCommerceBuy(_slot + 1, int(_quantitySpinBox.value), _selected_item, _selected_price)
 	else:
 		GameProtocol.WriteCommerceSell(_slot + 1, int(_quantitySpinBox.value))
 	_pending = true

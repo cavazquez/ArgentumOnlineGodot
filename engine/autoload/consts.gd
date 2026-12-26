@@ -9,7 +9,7 @@ const InfiniteLoops = -1
 
 const MaxNormalInventorySlots = 20
 const MaxInventorySlots = 30
-const MaxNpcInventorySlots = 50
+const MaxNpcInventorySlots = 20
 const MaxInventoryObjs = 10000
 const Flagoro = 31
 const MaxBankInventorySlots = 40

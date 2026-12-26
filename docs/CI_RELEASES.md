@@ -12,16 +12,17 @@ GitHub requiere habilitar **Dependabot version updates** en sus ajustes.
 1. Fusionar ambos commits, aprobar sus chequeos y usar la misma versión en
    `project.godot` y `pyproject.toml`. Crear el mismo tag `v<VERSION>` en ambos
    repositorios. Crear tags no compila ni modifica releases.
-2. Ejecutar manualmente `Cliente Linux` sobre el tag con `build_packages=true`.
-   Esto conserva export de producción con hash y procedencia, Snap estricto y
-   pruebas con dos clientes. Los artefactos duran siete días.
+2. Ejecutar manualmente `Cliente Linux` sobre el tag con `build_packages=true`,
+   `test_gameplay=all` y `server_ref` igual al SHA completo del servidor.
+   Conservar el ID de ejecución. Los artefactos duran siete días.
 3. Preparar las distribuciones y Snaps del servidor siguiendo su guía de CI.
 4. Ejecutar `Release GitHub` sobre main, indicando tag y el ID del workflow de
-   compilación completo. Por defecto crea un borrador: comprueba commit exacto,
-   jobs exitosos (incluidos integración y las cuatro mecánicas), tag fusionado,
-   versión del tag homónimo del servidor, procedencia limpia y hashes. Incluye
-   ZIP Linux de producción, Snap, manifiesto y SHA256SUMS; nunca exporta el juego.
-5. Completar ambos borradores antes de hacer pública la pareja. `publish=true`
+   compilación completo. Por defecto crea un borrador tras verificar los jobs
+   obligatorios, ambos tags fusionados, versión, procedencia limpia y hashes.
+   Cada portable y ambos Snaps deben acreditar el mismo par de commits.
+5. Completar ambos borradores y comparar `server_commit` y `client_commit` de
+   ambos archivos `release-manifest.json` antes de hacer pública la pareja.
+   Los recibos conservan el manifiesto y `SHA256SUMS`. `publish=true`
    permite hacer público un borrador nuevo dentro de esa ejecución, tras
    descargar y verificar todos los archivos. Para dos borradores ya preparados,
    publicarlos juntos desde GitHub/CLI después de revisarlos. GitHub no ofrece
@@ -33,7 +34,9 @@ marcadas como tales; `/releases/latest` sólo apunta a versiones estables. Los
 lectores de RC deben consultar el listado o el enlace explícito al tag.
 
 La Store se gestiona mediante `tools/release-pair.py`, con aceptación R01–R10 y
-promoción coordinada. Estos workflows no publican canales Snap automáticamente.
+promoción coordinada. Los seis comprobantes de la campaña deben tener hashes
+distintos e identificar el escenario correspondiente. Estos workflows no
+publican canales Snap automáticamente.
 
 ## Reintentos de carga y verificación
 
@@ -68,6 +71,16 @@ argumentos de los comandos y los datos de las cuentas quedan fuera de la traza.
 La aceptación falla si una operación o el fork tarda cinco segundos o más,
 si falta una sonda, si se pierde una sesión o si la copia alcanza los 30
 segundos, incluso cuando el último INFO ya indica que terminó.
+
+Sólo en GitHub Actions para Windows, cada copia de prueba de Godot limita su
+grupo de trabajo a dos hilos y arranca con prioridad inferior a la normal.
+Si hay más de un procesador lógico, los dos clientes dejan uno libre para el
+resto de los procesos. El servidor y WSL conservan sus recursos. El archivo
+`windows-process-resources.jsonl` registra afinidad, prioridad, CPU acumulada
+por proceso y memoria del sistema desde el arranque de ambos clientes. Se
+puede cruzar su tiempo monótono con `runtime-profile.json` incluso si falla
+la primera transacción antes de iniciar la copia.
+
 La creación inicial de las 427.000 identidades del catálogo y la validación del
 bundle tienen un presupuesto propio de 360 segundos en todos los portables
 nativos. Este plazo termina antes de lanzar los clientes: no modifica
