@@ -119,6 +119,22 @@ def run(arguments, **kwargs):
     return subprocess.run(arguments, check=True, text=True, **kwargs)
 
 
+def engine_version(executable, *, exported=False):
+    # El export de Windows puede heredar stdout en otro proceso. Un archivo
+    # permite terminar al salir el proceso consultado sin esperar otros handles.
+    command = [str(executable), *(["--headless"] if exported else []), "--version"]
+    with tempfile.TemporaryFile() as log:
+        subprocess.run(command, check=True, stdout=log, timeout=30)
+        log.seek(0)
+        return log.read().decode("utf-8").strip()
+
+
+def platform_stage(args, stage):
+    if args.scenario == "platform":
+        label = "worker" if args.worker else "launcher"
+        print("PYAO_PLATFORM", label, stage, flush=True)
+
+
 def verify_native_export(executable, commit, *, long_run):
     """Un binario antiguo o alterado no puede acreditar otro commit del cliente."""
     provenance = json.loads((executable.parent / "provenance.json").read_text())
@@ -552,7 +568,9 @@ def worker(args):
     fixture = (
         NativeRedis(args.redis_runtime, work, output) if args.redis_runtime else RedisSandbox()
     )
+    platform_stage(args, "start-redis")
     with fixture as redis, contextlib.ExitStack() as stack:
+        platform_stage(args, "start-server")
         # R05 conserva recursos; el impuesto periódico se verifica por separado.
         # Sólo se modifica esta instancia descartable, antes de arrancar el servidor.
         with redis.client() as store:
@@ -640,6 +658,7 @@ def worker(args):
             "client_max_fps": 30 if native_platform else None,
             "asyncio_debug": bool(environment.get("PYTHONASYNCIODEBUG")),
         }, indent=2) + "\n")
+        platform_stage(args, "start-clients")
         clients = []
         reconnect_gates = [work / f"client-{index}-released" for index in (1, 2)]
         password = secrets.token_urlsafe(18)
@@ -741,7 +760,9 @@ def worker(args):
         scenario.restart_server = restart_server
         if isinstance(redis, NativeRedis):
             redis.snapshot_endpoint = (endpoint, certificate)
+        platform_stage(args, "run-probes")
         scenario_steps = scenario.run(locations)
+        platform_stage(args, "reconnect")
         from src.utils.redis_config import RedisKeys
 
         shutdown_errors = {}
@@ -967,6 +988,7 @@ def worker(args):
                 for peer in peers:
                     await peer.close()
 
+        platform_stage(args, "stop-server")
         asyncio.run(live_session_shutdown())
         with redis.client() as store:
             for name in names:
@@ -1137,9 +1159,8 @@ def main():
     args.client_commit = subprocess.check_output(
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
     ).strip()
-    args.godot_version = subprocess.check_output(
-        [str(args.godot), "--version"], text=True
-    ).strip()
+    platform_stage(args, "engine-version")
+    args.godot_version = engine_version(args.godot)
     args.release_version = tomllib.loads(
         (args.server_project / "pyproject.toml").read_text()
     )["project"]["version"]
@@ -1181,9 +1202,8 @@ def main():
             parser.error(
                 "El export de aceptación requiere su override.cfg fijado junto al ejecutable"
             )
-        exported_version = subprocess.check_output(
-            [str(args.client_executable), "--headless", "--version"], text=True
-        ).strip()
+        platform_stage(args, "export-version")
+        exported_version = engine_version(args.client_executable, exported=True)
         if exported_version != args.godot_version:
             parser.error("El export nativo usa un motor distinto del manifiesto")
     if args.worker:

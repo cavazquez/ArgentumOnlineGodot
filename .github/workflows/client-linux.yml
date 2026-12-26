@@ -151,12 +151,18 @@ jobs:
           uv run --project build/server-under-test --locked --group build python build/server-under-test/tools/package_channels.py server --wheel "${server_wheels[0]}" --output build/server-candidate "${tray_arguments[@]}"
           uv run --project build/server-under-test --locked --group build python build/server-under-test/tools/package_channels.py validate-server --candidate build/server-candidate --output build/server-cli-proof.json
       - name: Dos clientes nativos fuera del checkout con servidor del mismo par
+        timeout-minutes: 20
         run: |
           prefix=()
           if [ "$RUNNER_OS" = Linux ]; then prefix=(xvfb-run -a -s '-screen 0 2560x1440x24'); fi
           server_wheels=(build/server-dist/*.whl)
           "${prefix[@]}" uv run --project build/server-under-test --locked --group build python tools/smoke-portable.py --candidate build/portable-candidate --server build/server-under-test --godot "$GODOT_BIN" --redis-runtime "$RUNNER_TEMP/pyao-redis" --output build/native-verification --server-bundle build/server-candidate --server-wheel "${server_wheels[0]}"
-          python tools/export-portable.py seal --output build/portable-candidate --evidence build/native-verification/native-proof.json
+      - name: Empaquetar el cliente tras verificar el escritorio
+        timeout-minutes: 5
+        run: python tools/export-portable.py seal --output build/portable-candidate --evidence build/native-verification/native-proof.json
+      - name: Empaquetar el servidor con la prueba del par
+        timeout-minutes: 5
+        run: |
           uv run --project build/server-under-test --locked --group build python build/server-under-test/tools/package_channels.py seal-server --candidate build/server-candidate --proof build/server-cli-proof.json --pair-proof build/native-verification/two-clients/result.json --output build/channel-distributions
       - name: Paquetes Debian e instalación real en Ubuntu y Debian limpios
         if: runner.os == 'Linux'

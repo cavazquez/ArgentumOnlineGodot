@@ -1,5 +1,7 @@
 """La copia RDB auxiliar no reemplaza ni invalida los requisitos de cada UI."""
 import importlib.util
+import json
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -15,6 +17,15 @@ def probe(index):
 
 
 class NativeRequirementsTests(unittest.TestCase):
+    def test_portable_stages_are_preserved_even_if_a_later_stage_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder)
+            module.checkpoint(output, "two-clients")
+            module.checkpoint(output, "desktop")
+            records = [json.loads(x) for x in (output / "portable-stages.jsonl").read_text().splitlines()]
+            self.assertEqual([r["stage"] for r in records], ["two-clients", "desktop"])
+            self.assertTrue(all(set(r) == {"stage", "at"} for r in records))
+
     def test_both_clients_accredit_their_own_requirements(self):
         self.assertEqual(module.platform_requirements([probe(1), probe(2)]), dict.fromkeys(CHECKS, True))
 

@@ -20,6 +20,23 @@ spec.loader.exec_module(world)
 
 
 class WindowsRenderBudgetTests(unittest.TestCase):
+    def test_engine_identity_probes_are_bounded_and_use_files(self):
+        def version(args, *, stdout, check, timeout):
+            self.assertEqual(timeout, 30)
+            self.assertTrue(check)
+            self.assertEqual(args[-1], "--version")
+            stdout.write(b"4.7.2.stable.official.ed1daf0bf\r\n")
+
+        with patch.object(world.subprocess, "run", side_effect=version) as run:
+            self.assertEqual(world.engine_version("editor"), "4.7.2.stable.official.ed1daf0bf")
+            self.assertEqual(world.engine_version("game", exported=True), "4.7.2.stable.official.ed1daf0bf")
+            self.assertEqual(run.call_args.args[0], ["game", "--headless", "--version"])
+
+    def test_failed_identity_probe_cannot_approve_a_portable(self):
+        with patch.object(world.subprocess, "run", side_effect=world.subprocess.TimeoutExpired("game", 30)):
+            with self.assertRaises(world.subprocess.TimeoutExpired):
+                world.engine_version("game", exported=True)
+
     def test_only_renderers_lose_priority_and_keep_their_own_process_group(self):
         windows = SimpleNamespace(CREATE_NEW_PROCESS_GROUP=512, BELOW_NORMAL_PRIORITY_CLASS=16384)
         with patch.object(world, "os", SimpleNamespace(name="nt")), patch.object(world, "subprocess", windows):
