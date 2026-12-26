@@ -17,13 +17,13 @@ var _characters_by_position: Dictionary[Vector2i, Array] = {}
 var _character_slots: Dictionary[int, int] = {}
 var _character_order: Dictionary[int, int] = {}
 var _next_character_order := 0
-var _names_pending := false
 var _objects_by_position: Dictionary[Vector2i, Node2D] = {}
 var _object_slots: Dictionary[int, int] = {}
 var _door_sprites: Dictionary[Vector2i, Sprite2D] = {}
 var _active_doors: Dictionary[Vector2i, bool] = {}
 
 func _ready() -> void:
+	set_process(false)
 	for graphic in _door_locations.graphics: _door_graphics[int(graphic)] = true
 	_cache = MapViewCache.new()
 	add_child(_cache)
@@ -104,12 +104,15 @@ func _TrackCharacter(character: Character) -> void:
 	character.tree_exiting.connect(_UntrackCharacter.bind(character))
 
 func _queue_name_layout() -> void:
-	if not _names_pending and is_inside_tree():
-		_names_pending = true
-		_layout_names.call_deferred()
+	if is_inside_tree() and not is_processing():
+		set_process(true)
+
+func _process(_delta: float) -> void:
+	# Agrupar los pasos de física y los cambios de estado en un solo dibujo.
+	set_process(false)
+	_layout_names()
 
 func _layout_names() -> void:
-	_names_pending = false
 	# Usar posiciones interpoladas del mapa. El zoom de cámara escala por igual
 	# a los rótulos y a sus anclas. El orden de inserción da prioridad estable.
 	var occupied := {}

@@ -32,27 +32,34 @@ func _names(world: MapContainer) -> void:
 		actor_scene.SetCharacterName("FixtureNombre%d" % index)
 		pair.append(actor_scene)
 	await get_tree().process_frame
+	await get_tree().process_frame
 	var a := pair[0]
 	var b := pair[1]
 	_check(a._nameLabel.position.y == 0 and b._nameLabel.position.y >= a.name_extent.y, "Nombres cercanos superpuestos")
 	b.position.x += 250
+	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(b._nameLabel.position.y == 0, "Alejarse no restaura el rótulo")
 	b.position.x -= 250
 	Global.nameFontSize = 24
 	world.scale = Vector2(1.25, 1.25)
 	await get_tree().process_frame
+	await get_tree().process_frame
 	_check(b._nameLabel.position.y >= a.name_extent.y, "Solapamiento al ampliar la fuente")
 	a.SetCharacterInvisible(true)
+	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(not a._nameLabel.visible and b._nameLabel.position.y == 0, "Un invisible desplaza el nombre vecino")
 	a.SetCharacterInvisible(false)
 	Global.showNames = false
 	await get_tree().process_frame
+	await get_tree().process_frame
 	_check(not a._nameLabel.visible and not b._nameLabel.visible, "Se revela un nombre oculto")
 	Global.showNames = true
 	await get_tree().process_frame
+	await get_tree().process_frame
 	world.DeleteCharacter(a.instanceId)
+	await get_tree().process_frame
 	await get_tree().process_frame
 	_check(b._nameLabel.position.y == 0, "Una baja dejó un rótulo desplazado")
 	world.DeleteCharacter(b.instanceId)
