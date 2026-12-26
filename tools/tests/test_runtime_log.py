@@ -40,6 +40,10 @@ class RuntimeLogTest(unittest.TestCase):
         self.assertEqual(len(result["known_engine_diagnostics"]), 4)
         self.assertIn("focus_entered", result["known_engine_diagnostics"][0]["message"])
 
+    def test_new_engine_does_not_inherit_tooltip_exemption(self):
+        header = "Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org\n"
+        self.assertFalse(classify_runtime_log(header + pair())["passed"])
+
     def test_wrong_engine_is_rejected(self):
         self.assertFalse(classify_runtime_log(pair())["passed"])
         self.assertFalse(classify_runtime_log(ENGINE.replace("4.7.2", "4.7.3") + pair())["passed"])

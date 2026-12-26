@@ -30,7 +30,10 @@ def install(destination: Path, all_templates=False) -> Path:
         archive_name = editor_name + ".zip"
         executable = destination / editor_name
     elif system == "Darwin":
-        archive_name = f"Godot_v{version}-stable_macos.universal.zip"
+        arch = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x86_64", "amd64": "x86_64"}.get(machine)
+        if not arch:
+            raise ValueError(f"Arquitectura de Mac no soportada: {machine}")
+        archive_name = f"Godot_v{version}-stable_macos.{arch}.zip"
         executable = destination / "Godot.app/Contents/MacOS/Godot"
     else:
         raise ValueError(f"Plataforma de editor no soportada: {system}/{machine}")
