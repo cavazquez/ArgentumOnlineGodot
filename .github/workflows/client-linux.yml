@@ -61,7 +61,7 @@ jobs:
               "linux": {"target": "linux", "runner": "ubuntu-24.04"},
               "linux-arm64": {"target": "linux-arm64", "runner": "ubuntu-24.04-arm"},
               "windows": {"target": "windows", "runner": "windows-2025"},
-              "macos-arm64": {"target": "macos", "runner": "macos-15"},
+              "macos-arm64": {"target": "macos", "runner": "macos-26"},
               "macos-amd64": {"target": "macos", "runner": "macos-15-intel"},
           }
           selected = os.environ["NATIVE_PLATFORM"] or "all"
