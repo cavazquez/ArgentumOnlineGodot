@@ -295,6 +295,11 @@ class MechanicsWorld(R10World):
             )
             one = self.command(1, "snapshot")
             two = self.command(2, "snapshot")
+            # Cerrar ambos registros antes de preparar el próximo caso. Un
+            # rechazo no tiene FX y la animación del siguiente login podría
+            # quedar guardada con el nombre del hechizo anterior.
+            for i in (1, 2):
+                self.command(i, "capture_reset", label="")
             after = {
                 i: store.hgetall(f"player:{self.ids[i]}:user_stats") for i in (1, 2)
             }

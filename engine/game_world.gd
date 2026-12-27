@@ -69,6 +69,8 @@ func PlayCharacterEffect(instanceId: int, fx: int, loops: int) -> void:
 	var character := GetCharacter(instanceId)
 	if character:
 		character.effect.play_effect(fx, loops)
+		if character.GetCharacterInvisible():
+			character.effect.anchor_in_place()
 	elif fx > 0 and loops >= 0 and _recent_removed.has(instanceId):
 		var removed: Dictionary = _recent_removed[instanceId]
 		if Time.get_ticks_msec() - int(removed.tick) <= REMOVED_FX_WINDOW_MS:

@@ -10,12 +10,21 @@ import platform
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 
 from portable_temp import portable_runtime
 
 from runtime_log import classify_runtime_log
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def checkpoint(output, stage):
+    """Dejar el último hito del ensayo aunque el runner interrumpa el paso."""
+    event = {"at": datetime.now(UTC).isoformat(), "stage": stage}
+    with (output / "portable-stages.jsonl").open("a", encoding="utf-8") as stream:
+        print(json.dumps(event), file=stream)
+    print("PYAO_PORTABLE", stage, flush=True)
 
 
 def sha(path):
@@ -85,6 +94,7 @@ def smoke(candidate, server, engine, output, redis_runtime, server_bundle=None, 
     for name, digest in record["files"].items():
         if sha(candidate / name) != digest: raise ValueError("Candidato alterado: " + name)
     output.mkdir(parents=True, exist_ok=False)
+    checkpoint(output, "copy")
     with portable_runtime(output) as temporary:
         runtime = Path(temporary) / "Cliente listo"
         shutil.copytree(candidate, runtime)
@@ -108,18 +118,24 @@ def smoke(candidate, server, engine, output, redis_runtime, server_bundle=None, 
             command += ["--source"]
         if redis_runtime: command += ["--redis-runtime", str(redis_runtime)]
         if target == "windows": command += ["--server-profile"]
+        checkpoint(output, "two-clients")
         subprocess.run(command, cwd=runtime, check=True)
+        checkpoint(output, "verify-gameplay")
         result = json.loads((proof_dir / "result.json").read_text())
         steps = json.loads((proof_dir / "r10-scenarios.json").read_text())
         verified = result.get("regression_passed") is True and result.get("native_export") is True and result.get("tls") is True
         proof = {"passed": verified, "platform": target, "client_commit": record["commit"], "server_commit": result["server_commit"], "candidate_manifest_sha256": sha(candidate / "candidate-manifest.json"), "login": verified, "outside_checkout": not runtime.is_relative_to(ROOT), "native_system": platform.platform(), "native_machine": platform.machine()}
         proof.update(platform_requirements(steps))
+        checkpoint(output, "desktop")
         proof["desktop_evidence"] = verify_desktop(executable, target, output)
         proof["desktop"] = proof["desktop_evidence"]["passed"]
+        checkpoint(output, "close-during-intro")
         proof["early_close"] = verify_early_close(executable, target, output)
         if not all(proof[key] is True for key in ("passed", "login", "rendering", "audio", "input", "preferences", "outside_checkout", "desktop")):
             raise ValueError("La prueba nativa no acredita todos los requisitos")
+        checkpoint(output, "cleanup")
     proof["temporary_cleanup"] = json.loads((output / "portable-cleanup.json").read_text())
+    checkpoint(output, "write-proof")
     (output / "native-proof.json").write_text(json.dumps(proof, indent=2) + "\n")
 
 

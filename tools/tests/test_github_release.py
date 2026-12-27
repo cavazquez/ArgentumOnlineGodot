@@ -101,8 +101,8 @@ class ReleaseTests(unittest.TestCase):
 
     def test_preflight_exports_the_exact_tagged_pair(self):
         tag = json.dumps({"object": {"type": "commit", "sha": self.peer}})
-        local = 'config/version="1.0.0rc7"'
-        peer = b'[project]\nversion="1.0.0rc7"'
+        local = 'config/version="1.0.0rc8"'
+        peer = b'[project]\nversion="1.0.0rc8"'
         contents = json.dumps({"content": base64.b64encode(peer).decode()})
         with tempfile.TemporaryDirectory() as temp:
             env, output = Path(temp) / "env", Path(temp) / "output"
@@ -111,9 +111,9 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(release.subprocess, "run") as merge,
                 patch.object(release, "command", side_effect=[self.commit, local, tag, contents, self.peer]) as api,
             ):
-                release.preflight("v1.0.0rc7", "client")
+                release.preflight("v1.0.0rc8", "client")
             merge.assert_called_once_with(["git", "merge-base", "--is-ancestor", self.commit, "origin/main"], check=True)
-            self.assertIn("pyao-server/git/ref/tags/v1.0.0rc7", api.call_args_list[2].args[-1])
+            self.assertIn("pyao-server/git/ref/tags/v1.0.0rc8", api.call_args_list[2].args[-1])
             self.assertIn("RELEASE_COMMIT=" + self.commit, env.read_text().splitlines())
             self.assertIn("RELEASE_PEER_COMMIT=" + self.peer, env.read_text().splitlines())
             self.assertIn("peer_commit=" + self.peer, output.read_text().splitlines())
@@ -122,13 +122,13 @@ class ReleaseTests(unittest.TestCase):
         tag = json.dumps({"object": {"type": "tag", "sha": "c" * 40}})
         commit = json.dumps({"object": {"type": "commit", "sha": self.peer}})
         with patch.object(release, "command", side_effect=[tag, commit]) as api:
-            self.assertEqual(release.tagged_commit("peer", "v1.0.0rc7"), self.peer)
-        self.assertTrue(api.call_args_list[0].args[-1].endswith("/git/ref/tags/v1.0.0rc7"))
+            self.assertEqual(release.tagged_commit("peer", "v1.0.0rc8"), self.peer)
+        self.assertTrue(api.call_args_list[0].args[-1].endswith("/git/ref/tags/v1.0.0rc8"))
         self.assertTrue(api.call_args_list[1].args[-1].endswith("/git/tags/" + "c" * 40))
 
     def test_peer_must_be_merged_and_read_by_sha(self):
-        product = "1.0.0rc7"
-        text = b'config/version="1.0.0rc7"'
+        product = "1.0.0rc8"
+        text = b'config/version="1.0.0rc8"'
         contents = json.dumps({"content": base64.b64encode(text).decode()})
         with patch.object(release, "command", side_effect=[contents, "c" * 40]) as api:
             with self.assertRaisesRegex(ValueError, "not merged"):
@@ -170,7 +170,7 @@ class ReleaseTests(unittest.TestCase):
             release.prepare(Path("unused"), Path(temp), "1.0.0rc3", self.commit, "client", self.peer)
 
     def artifacts(self, incoming):
-        source = {"version": "1.0.0rc7", "commit": self.commit, "dirty": False}
+        source = {"version": "1.0.0rc8", "commit": self.commit, "dirty": False}
         native = incoming / "native"
         native.mkdir(parents=True)
         executable = native / "pyao-client.x86_64"
@@ -185,7 +185,7 @@ class ReleaseTests(unittest.TestCase):
             (folder / "snap/pyao-source.json").write_text(json.dumps({
                 **source, "toolchain": {"architecture": arch},
             }))
-            snap = folder / f"pyao-client_1.0.0rc7_{arch}.snap"
+            snap = folder / f"pyao-client_1.0.0rc8_{arch}.snap"
             snap.write_bytes(arch.encode())
             (folder / "build/snap-sha256.txt").write_text(f"{release.sha(snap)}  {snap.name}\n")
             (folder / "build/snap-native-verification/result.json").write_text(json.dumps({
@@ -197,7 +197,7 @@ class ReleaseTests(unittest.TestCase):
         for platform, machine in (("windows", "AMD64"), ("macos", "arm64"), ("macos", "x86_64"),
                                   ("linux", "x86_64"), ("linux-arm64", "aarch64"), ("web", "")):
             suffix = f"macos-{machine}" if platform == "macos" else platform
-            archive = portables / f"pyao-client-1.0.0rc7-{suffix}.zip"
+            archive = portables / f"pyao-client-1.0.0rc8-{suffix}.zip"
             archive.write_bytes(suffix.encode())
             archive.with_suffix(".json").write_text(json.dumps({
                 **source, "server_commit": self.peer, "platform": platform, "verified": True,
@@ -211,15 +211,15 @@ class ReleaseTests(unittest.TestCase):
             self.artifacts(incoming)
             output = Path(temp) / "out"
             for target in ("macos-arm64", "macos-x86_64", "linux-arm64", "linux", "windows"):
-                path = incoming / f"portables/pyao-client-1.0.0rc7-{target}.json"
+                path = incoming / f"portables/pyao-client-1.0.0rc8-{target}.json"
                 original = json.loads(path.read_text())
                 opposite = "x86_64" if target.endswith("arm64") else "arm64"
                 path.write_text(json.dumps(dict(original, native_machine=opposite)))
                 with self.subTest(target=target), self.assertRaisesRegex(ValueError, "architecture"):
-                    release.prepare(incoming, output, "1.0.0rc7", self.commit, "client", self.peer)
+                    release.prepare(incoming, output, "1.0.0rc8", self.commit, "client", self.peer)
                 path.unlink()
                 with self.subTest(missing=target), self.assertRaisesRegex(ValueError, "Faltan"):
-                    release.prepare(incoming, output, "1.0.0rc7", self.commit, "client", self.peer)
+                    release.prepare(incoming, output, "1.0.0rc8", self.commit, "client", self.peer)
                 self.assertFalse(output.exists())
                 path.write_text(json.dumps(original))
 
@@ -227,8 +227,8 @@ class ReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             incoming = Path(temp) / "incoming"
             self.artifacts(incoming)
-            for relative in ("portables/pyao-client-1.0.0rc7-windows.json",
-                             "portables/pyao-client-1.0.0rc7-web.json",
+            for relative in ("portables/pyao-client-1.0.0rc8-windows.json",
+                             "portables/pyao-client-1.0.0rc8-web.json",
                              "arm64/build/snap-native-verification/result.json"):
                 path = incoming / relative
                 original = json.loads(path.read_text())
@@ -237,7 +237,7 @@ class ReleaseTests(unittest.TestCase):
                         path.write_text(json.dumps({**original, "server_commit": stale}))
                         output = Path(temp) / "out"
                         with self.assertRaisesRegex(ValueError, "server commit|tagged commits"):
-                            release.prepare(incoming, output, "1.0.0rc7", self.commit, "client", self.peer)
+                            release.prepare(incoming, output, "1.0.0rc8", self.commit, "client", self.peer)
                         self.assertFalse(output.exists())
                 path.write_text(json.dumps(original))
 
@@ -246,7 +246,7 @@ class ReleaseTests(unittest.TestCase):
             incoming = Path(temp) / "incoming"
             self.artifacts(incoming)
             output = Path(temp) / "out"
-            release.prepare(incoming, output, "1.0.0rc7", self.commit, "client", self.peer)
+            release.prepare(incoming, output, "1.0.0rc8", self.commit, "client", self.peer)
             manifest = json.loads((output / "release-manifest.json").read_text())
             self.assertEqual(manifest["client_commit"], self.commit)
             self.assertEqual(manifest["server_commit"], self.peer)

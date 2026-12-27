@@ -142,6 +142,22 @@ def run(arguments, **kwargs):
     return subprocess.run(arguments, check=True, text=True, **kwargs)
 
 
+def engine_version(executable, *, exported=False):
+    # El export de Windows puede heredar stdout en otro proceso. Un archivo
+    # permite terminar al salir el proceso consultado sin esperar otros handles.
+    command = [str(executable), *(["--headless"] if exported else []), "--version"]
+    with tempfile.TemporaryFile() as log:
+        subprocess.run(command, check=True, stdout=log, timeout=30)
+        log.seek(0)
+        return log.read().decode("utf-8").strip()
+
+
+def platform_stage(args, stage):
+    if args.scenario == "platform":
+        label = "worker" if args.worker else "launcher"
+        print("PYAO_PLATFORM", label, stage, flush=True)
+
+
 def verify_native_export(executable, commit, *, long_run):
     """Un binario antiguo o alterado no puede acreditar otro commit del cliente."""
     provenance = json.loads((executable.parent / "provenance.json").read_text())
@@ -182,13 +198,17 @@ def stop(process):
             process.wait(timeout=5)
 
 
-def child_process_options(*, background_renderer=False):
+def child_process_options(*, background_renderer=False, native_server=False):
     # CTRL_BREAK debe llegar sólo al hijo propio, nunca al grupo del runner.
     if os.name != "nt":
         return {}
     flags = subprocess.CREATE_NEW_PROCESS_GROUP
     if background_renderer:
         flags |= subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    elif native_server:
+        # En el runner el padre puede tener prioridad inferior a la normal.
+        # El servidor debe poder responder aun con dos renderers por software.
+        flags |= subprocess.NORMAL_PRIORITY_CLASS
     return {"creationflags": flags}
 
 
@@ -334,7 +354,7 @@ class NativeRedis:
         if self.evidence is not None:
             (self.evidence / "native-redis-persistence.json").write_text(json.dumps({"passed": True, "payload_bytes": len(payload), "payload_sha256": expected, "rdb_saved": True, "rdb_checksum_verified": True, "aof_restarted": True, "payload_preserved": True, "appendfsync": "always", "production_data_used": False}, indent=2) + "\n")
 
-    def verify_live_snapshot(self, *, on_start=None):
+    def verify_live_snapshot(self, *, before_copy=None, on_start=None):
         """Fuerza el fork del catálogo completo mientras siguen vivas dos sesiones."""
         from snapshot_observation import SnapshotObservation
 
@@ -349,6 +369,12 @@ class NativeRedis:
                 proof["keys"] = client.dbsize()
                 if proof["keys"] < 400000:
                     raise RuntimeError("BGSAVE requiere el catálogo individual completo")
+                # La primera transacción puede fallar antes de BGSAVE. Medir
+                # entonces Redis y TLS con las mismas conexiones de observación.
+                if before_copy is not None:
+                    observation.data["sessions_started_at"] = time.monotonic()
+                    before_copy()
+                    observation.require_probes()
                 deadline = time.monotonic() + 30
 
                 def wait_for_snapshot(*, live):
@@ -367,9 +393,10 @@ class NativeRedis:
 
                 wait_for_snapshot(live=False)
                 observation.data["copy_started_at"] = time.monotonic()
+                client.bgsave()
+                # Contar sólo peticiones de juego posteriores a la aceptación del fork.
                 if on_start is not None:
                     on_start()
-                client.bgsave()
                 state = wait_for_snapshot(live=True)
                 observation.data["copy_finished_at"] = time.monotonic()
                 proof.update(latest_fork_usec=client.info("stats")["latest_fork_usec"],
@@ -385,7 +412,7 @@ class NativeRedis:
             proof["passed"] = True
         finally:
             proof.update(observation.summary())
-            for key in ("copy_started_at", "copy_finished_at"):
+            for key in ("sessions_started_at", "copy_started_at", "copy_finished_at"):
                 if key in observation.data:
                     proof[key] = observation.data[key]
             if self.evidence is not None:
@@ -553,7 +580,9 @@ def worker(args):
     fixture = (
         NativeRedis(args.redis_runtime, work, output) if args.redis_runtime else RedisSandbox()
     )
+    platform_stage(args, "start-redis")
     with fixture as redis, contextlib.ExitStack() as stack:
+        platform_stage(args, "start-server")
         # R05 conserva recursos; el impuesto periódico se verifica por separado.
         # Sólo se modifica esta instancia descartable, antes de arrancar el servidor.
         with redis.client() as store:
@@ -613,7 +642,7 @@ def worker(args):
             env=environment,
             stdout=server_log,
             stderr=subprocess.STDOUT,
-            **child_process_options(),
+            **child_process_options(native_server=bool(render_budget)),
         )
         stack.callback(stop, server)
         # El estado nuevo valida 290 mapas y migra 427.000 unidades del stock.
@@ -641,6 +670,7 @@ def worker(args):
             "client_max_fps": 30 if native_platform else None,
             "asyncio_debug": bool(environment.get("PYTHONASYNCIODEBUG")),
         }, indent=2) + "\n")
+        platform_stage(args, "start-clients")
         clients = []
         reconnect_gates = [work / f"client-{index}-released" for index in (1, 2)]
         password = secrets.token_urlsafe(18)
@@ -709,6 +739,8 @@ def worker(args):
             stack.enter_context(observe_resources(output, render_budget, server, clients))
         started = time.monotonic()
         scenario = R10World(redis, work, output, names, clients, server)
+        if render_budget:
+            scenario.render_budget = render_budget
         scenario.expected_audio_driver = args.client_audio
         scenario.server_port = endpoint
         scenario.benchmark_password = password
@@ -723,7 +755,7 @@ def worker(args):
                 env=environment,
                 stdout=server_log,
                 stderr=subprocess.STDOUT,
-                **child_process_options(),
+                **child_process_options(native_server=bool(render_budget)),
             )
             stack.callback(stop, server)
             deadline = time.monotonic() + 60
@@ -742,7 +774,9 @@ def worker(args):
         scenario.restart_server = restart_server
         if isinstance(redis, NativeRedis):
             redis.snapshot_endpoint = (endpoint, certificate)
+        platform_stage(args, "run-probes")
         scenario_steps = scenario.run(locations)
+        platform_stage(args, "reconnect")
         from src.utils.redis_config import RedisKeys
 
         shutdown_errors = {}
@@ -971,6 +1005,7 @@ def worker(args):
                 for peer in peers:
                     await peer.close()
 
+        platform_stage(args, "stop-server")
         asyncio.run(live_session_shutdown())
         with redis.client() as store:
             for name in names:
@@ -983,7 +1018,8 @@ def worker(args):
             from snapshot_observation import validate_runtime_trace
             profile = json.loads((output / "runtime-profile.json").read_text())
             copy = json.loads((output / "native-redis-live-snapshot.json").read_text())
-            trace = validate_runtime_trace(profile, copy)
+            sessions = json.loads((output / "authenticated-session-operations.json").read_text())
+            trace = validate_runtime_trace(profile, copy, sessions)
             (output / "snapshot-server-trace.json").write_text(json.dumps(trace, indent=2) + "\n")
         elapsed = time.monotonic() - started
         proof = {
@@ -1143,9 +1179,8 @@ def main():
     args.client_commit = subprocess.check_output(
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
     ).strip()
-    args.godot_version = subprocess.check_output(
-        [str(args.godot), "--version"], text=True
-    ).strip()
+    platform_stage(args, "engine-version")
+    args.godot_version = engine_version(args.godot)
     args.release_version = tomllib.loads(
         (args.server_project / "pyproject.toml").read_text()
     )["project"]["version"]
@@ -1187,9 +1222,8 @@ def main():
             parser.error(
                 "El export de aceptación requiere su override.cfg fijado junto al ejecutable"
             )
-        exported_version = subprocess.check_output(
-            [str(args.client_executable), "--headless", "--version"], text=True
-        ).strip()
+        platform_stage(args, "export-version")
+        exported_version = engine_version(args.client_executable, exported=True)
         if exported_version != args.godot_version:
             parser.error("El export nativo usa un motor distinto del manifiesto")
     if args.worker:

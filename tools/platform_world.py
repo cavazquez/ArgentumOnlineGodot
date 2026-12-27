@@ -17,6 +17,8 @@ def acceptance(steps, seconds, *, graphical, exported):
 
 
 class PlatformWorld(R10World):
+    render_budget = None
+
     def wait_for_ready(self):
         # Son dos arranques fríos, altas y primeros frames; no el login del producto.
         budget = 180 if sys.platform == "darwin" and platform.machine() == "x86_64" else 90
@@ -54,7 +56,7 @@ class PlatformWorld(R10World):
         view = self.command(index, operation, response_timeout=10)
         field = "session_ping_ms" if operation == "session_ping" else "inventory_swap_ms"
         elapsed = view.get(field)
-        if not isinstance(elapsed, (int, float)) or not 0 <= elapsed < 5000:
+        if type(elapsed) not in (int, float) or not 0 <= elapsed < 5000:
             raise RuntimeError(f"Cliente {index}: {operation} excedió los 5 segundos")
         return {"client": index, "phase": phase, "operation": operation,
                 "started": started, "finished": time.monotonic(), "latency_ms": elapsed}
@@ -63,12 +65,28 @@ class PlatformWorld(R10World):
         rows = []
         signal = Event()
         operations = ("session_ping", "session_swap")
-        try:
+
+        def measure(index, phase, operation):
+            started = time.monotonic()
+            try:
+                rows.append(self.probe_session(index, phase, operation))
+            except Exception as error:
+                # Preservar también el ACK que nunca llegó, sin argumentos privados.
+                rows.append({"client": index, "phase": phase, "operation": operation,
+                             "started": started, "finished": time.monotonic(),
+                             "error": type(error).__name__})
+                raise
+
+        def before_copy():
             for index in (1, 2):
                 for operation in operations:
-                    rows.append(self.probe_session(index, "before", operation))
+                    measure(index, "before", operation)
+
+        try:
             with ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(self.fixture.verify_live_snapshot, on_start=signal.set)
+                future = executor.submit(
+                    self.fixture.verify_live_snapshot, before_copy=before_copy, on_start=signal.set
+                )
                 # Si el guardado falla antes de iniciar, conservar la excepción original.
                 deadline = time.monotonic() + 40
                 while not signal.wait(0.05):
@@ -83,21 +101,21 @@ class PlatformWorld(R10World):
                 while True:
                     for operation in reversed(operations):
                         for index in (1, 2):
-                            rows.append(self.probe_session(index, "snapshot", operation))
+                            measure(index, "snapshot", operation)
                     if future.done():
                         proof = future.result()
                         break
                 for index in (1, 2):
                     for operation in operations:
-                        rows.append(self.probe_session(index, "after", operation))
+                        measure(index, "after", operation)
             overlapping = [
                 {"client": row["client"], "operation": row["operation"]}
                 for row in rows if row["phase"] == "snapshot"
                 and row["started"] < proof["copy_finished_at"]
                 and row["finished"] >= proof["copy_started_at"]
             ]
-            if not any(row["operation"] == "session_swap" for row in overlapping):
-                raise RuntimeError("No hubo ninguna transacción de Godot durante la copia de Redis")
+            if {row["client"] for row in overlapping if row["operation"] == "session_swap"} != {1, 2}:
+                raise RuntimeError("Falta una transacción de cada Godot durante la copia de Redis")
             proof["authenticated_session_operations"] = rows
             proof["authenticated_operations_overlapping_copy"] = overlapping
             return proof
@@ -109,6 +127,8 @@ class PlatformWorld(R10World):
     def run(self, locations):
         self.wait_for_ready()
         if sys.platform == "win32":
+            if self.render_budget:
+                self.render_budget.verify_priorities(self.output, self.server, self.clients)
             proof = self.exercise_live_snapshot()
             self.passed("windows-live-snapshot", "RDB del catálogo completo con dos sesiones activas", **proof)
         for index in (1, 2):

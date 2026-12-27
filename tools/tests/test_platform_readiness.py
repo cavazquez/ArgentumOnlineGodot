@@ -80,7 +80,8 @@ class PlatformReadinessTests(unittest.TestCase):
         """La copia no acredita el tráfico autenticado sin transacciones cruzadas."""
         completed = threading.Event()
 
-        def snapshot(*, on_start):
+        def snapshot(*, before_copy, on_start):
+            before_copy()
             started = time.monotonic()
             on_start()
             if not completed.wait(5):
@@ -112,6 +113,42 @@ class PlatformReadinessTests(unittest.TestCase):
         self.assertIn({"client": 1, "operation": "session_swap"},
                       proof["authenticated_operations_overlapping_copy"])
         self.assertTrue((self.root / "authenticated-session-operations.json").is_file())
+
+    def test_first_missing_inventory_ack_is_timed_before_bgsave_without_private_data(self):
+        self.world.check_processes = Mock()
+        self.world.command = Mock(side_effect=[{"session_ping_ms": 64}, TimeoutError("private")])
+        self.world.fixture = Mock()
+        def snapshot(*, before_copy, on_start):
+            before_copy()
+            self.fail("BGSAVE no debe empezar tras un ACK fallido")
+        self.world.fixture.verify_live_snapshot.side_effect = snapshot
+        with self.assertRaises(TimeoutError):
+            self.world.exercise_live_snapshot()
+        raw = (self.root / "authenticated-session-operations.json").read_text()
+        self.assertNotIn("private", raw)
+        success, failure = json.loads(raw)
+        self.assertEqual(success["latency_ms"], 64)
+        self.assertEqual(failure["phase"], "before")
+        self.assertEqual(failure["operation"], "session_swap")
+        self.assertEqual(failure["error"], "TimeoutError")
+        self.assertGreaterEqual(failure["finished"], failure["started"])
+
+    def test_both_inventory_acks_must_overlap_the_copy(self):
+        self.world.check_processes = Mock()
+        self.world.fixture = Mock()
+        def snapshot(*, before_copy, on_start):
+            before_copy()
+            on_start()
+            return {"copy_started_at": 10, "copy_finished_at": 20}
+        def probe(index, phase, operation):
+            started = 12 if index == 1 else 21
+            time.sleep(0.001)
+            return {"client": index, "phase": phase, "operation": operation,
+                    "started": started, "finished": started + 1}
+        self.world.fixture.verify_live_snapshot.side_effect = snapshot
+        self.world.probe_session = probe
+        with self.assertRaisesRegex(RuntimeError, "cada Godot"):
+            self.world.exercise_live_snapshot()
 
     def test_game_ack_exceeding_original_deadline_fails(self):
         self.world.command = Mock(return_value={"inventory_swap_ms": 5000})
